@@ -1,0 +1,20 @@
+// AWS Amplify Gen 3 configuration (free Basic plan)
+// Docs: deploy.output_directory is "dist" for Vite SPAs.
+{
+  "name": "databank",
+  "deploy": {
+    "install": "npm ci",
+    "build": "npm run build",
+    "output_directory": "dist"
+  },
+  "spa_fallback": true,
+  "backend": {
+    "auth": {
+      "appName": "Data Bank",
+      "emailAndPassword": {
+        "enabled": true,
+        "minPasswordLength": 8
+      }
+    }
+  }
+}
