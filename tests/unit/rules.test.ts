@@ -5,6 +5,8 @@ import {
   computeForecast,
   createFreshStore,
   createSeededDemoStore,
+  DEFAULT_ACTIVITY_INPUT,
+  estimateDailyActivityMb,
   RuleError,
   settlePendingDays,
   spendData,
@@ -133,5 +135,28 @@ describe('DataTank rules engine (whole MB, Asia/Kolkata)', () => {
     expect(csv).toContain("'+test");
     // 2026-12-28T20:00:00Z is 2026-12-29 01:30 IST
     expect(getIstToday(new Date('2026-12-28T20:00:00Z'))).toBe('2026-12-29');
+  });
+
+  it('estimates daily activity usage with safety buffer and caps 30-day projection', () => {
+    const zero = estimateDailyActivityMb({
+      videoHdHours: 0,
+      socialHours: 0,
+      videoCallsHours: 0,
+      musicHours: 0,
+      browsingHours: 0,
+      navigationHours: 0,
+      emailsCount: 0,
+      downloadsCount: 0,
+      bufferPct: 10,
+    });
+    expect(zero.estimatedDailyMb).toBe(0);
+    expect(zero.surplusMb).toBe(DAILY_QUOTA_MB);
+    expect(zero.projected30dTankMb).toBe(WALLET_CAP_MB);
+
+    const sample = estimateDailyActivityMb(DEFAULT_ACTIVITY_INPUT);
+    expect(sample.baseMb).toBe(1028); // 450 + 150 + 175 + 60 + 60 + 12.5 + 20 + 100 = 1027.5 -> 1028
+    expect(sample.bufferMb).toBe(103); // 10% of 1028 rounded
+    expect(sample.estimatedDailyMb).toBe(1131);
+    expect(sample.surplusMb).toBe(DAILY_QUOTA_MB - 1131);
   });
 });

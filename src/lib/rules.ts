@@ -378,6 +378,81 @@ export function computeForecast(snapshot: WalletSnapshot): ForecastEstimate {
   };
 }
 
+// ── Activity-based Daily Usage Estimator (plain whole-MB arithmetic) ─────────
+export interface ActivityInput {
+  videoHdHours: number;
+  socialHours: number;
+  videoCallsHours: number;
+  musicHours: number;
+  browsingHours: number;
+  navigationHours: number;
+  emailsCount: number;
+  downloadsCount: number; // ~50 MB avg per app/file download
+  bufferPct: number; // safety margin %
+}
+
+export const ACTIVITY_RATES_MB = {
+  videoHdPerHour: 900, // ~720p–1080p stream estimate
+  socialPerHour: 150,
+  videoCallPerHour: 350,
+  musicPerHour: 60,
+  browsingPerHour: 60,
+  navigationPerHour: 25,
+  emailPerUnit: 1,
+  downloadPerUnit: 50,
+} as const;
+
+export const DEFAULT_ACTIVITY_INPUT: ActivityInput = {
+  videoHdHours: 0.5,
+  socialHours: 1,
+  videoCallsHours: 0.5,
+  musicHours: 1,
+  browsingHours: 1,
+  navigationHours: 0.5,
+  emailsCount: 20,
+  downloadsCount: 2,
+  bufferPct: 10,
+};
+
+export interface ActivityEstimate {
+  baseMb: number;
+  bufferMb: number;
+  estimatedDailyMb: number;
+  surplusMb: number; // positive = savable into tank, negative = over quota
+  projected30dTankMb: number; // capped at WALLET_CAP_MB
+}
+
+export function estimateDailyActivityMb(
+  input: ActivityInput,
+  quotaMb: number = DAILY_QUOTA_MB,
+  capMb: number = WALLET_CAP_MB,
+): ActivityEstimate {
+  const raw =
+    Math.max(0, input.videoHdHours) * ACTIVITY_RATES_MB.videoHdPerHour +
+    Math.max(0, input.socialHours) * ACTIVITY_RATES_MB.socialPerHour +
+    Math.max(0, input.videoCallsHours) * ACTIVITY_RATES_MB.videoCallPerHour +
+    Math.max(0, input.musicHours) * ACTIVITY_RATES_MB.musicPerHour +
+    Math.max(0, input.browsingHours) * ACTIVITY_RATES_MB.browsingPerHour +
+    Math.max(0, input.navigationHours) * ACTIVITY_RATES_MB.navigationPerHour +
+    Math.max(0, input.emailsCount) * ACTIVITY_RATES_MB.emailPerUnit +
+    Math.max(0, input.downloadsCount) * ACTIVITY_RATES_MB.downloadPerUnit;
+
+  const baseMb = Math.round(raw);
+  const bufferPct = Math.max(0, Math.min(50, input.bufferPct));
+  const bufferMb = Math.round((baseMb * bufferPct) / 100);
+  const estimatedDailyMb = baseMb + bufferMb;
+  const surplusMb = quotaMb - estimatedDailyMb;
+  const projected30dTankMb = surplusMb > 0 ? Math.min(capMb, surplusMb * CREDIT_VALIDITY_DAYS) : 0;
+
+  return {
+    baseMb,
+    bufferMb,
+    estimatedDailyMb,
+    surplusMb,
+    projected30dTankMb,
+  };
+}
+
 /** Seeded isolated demo store matching our SQL private.seed_demo_rows() exactly. */
 export function createSeededDemoStore(userId: string, today: string): SimStore {
   const dailyUsage = new Map<string, DailyUsageRow>();
