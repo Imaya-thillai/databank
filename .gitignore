@@ -8,6 +8,7 @@ dist
 dist-ssr
 .amplify
 *.local
+*.tsbuildinfo
 
 # Environment & secrets
 .env
@@ -27,3 +28,5 @@ pnpm-debug.log*
 .idea
 .DS_Store
 Thumbs.db
+
+/amplify.local.json
