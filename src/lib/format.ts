@@ -1,78 +1,82 @@
+import { TIMEZONE } from './constants';
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const FULL_MONTHS = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
 
-export function formatData(mb: number): string {
-  const safe = Math.max(0, Math.round(mb));
-  if (safe >= 1024) {
-    const gb = safe / 1024;
-    const rounded = Math.round(gb * 100) / 100;
-    return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1).replace(/\.0$/, '')} GB`;
-  }
-  return `${safe} MB`;
+export function formatMB(mb: number): string {
+  const whole = Math.max(0, Math.round(mb));
+  return `${whole.toLocaleString('en-IN')} MB`;
 }
 
-export function formatGbNumber(mb: number): string {
+export function formatGB(mb: number): string {
   const gb = Math.max(0, mb) / 1024;
-  if (gb === 0) return '0';
-  if (gb >= 10) return '10';
-  return gb.toFixed(1).replace(/\.0$/, '');
+  return `${gb.toFixed(gb >= 10 || Number.isInteger(gb) ? 0 : 1)} GB`;
 }
 
-export function parseISO(iso: string): Date {
+export function parseISODate(iso: string): Date {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d));
 }
 
-export function toISO(date: Date): string {
+export function toISODate(date: Date): string {
   const y = date.getUTCFullYear();
   const m = String(date.getUTCMonth() + 1).padStart(2, '0');
   const d = String(date.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
 
-export function addDaysISO(iso: string, days: number): string {
-  const dt = parseISO(iso);
-  dt.setUTCDate(dt.getUTCDate() + days);
-  return toISO(dt);
+export function addDays(iso: string, days: number): string {
+  const d = parseISODate(iso);
+  d.setUTCDate(d.getUTCDate() + days);
+  return toISODate(d);
 }
 
-export function diffDaysISO(fromIso: string, toIso: string): number {
-  const ms = parseISO(toIso).getTime() - parseISO(fromIso).getTime();
-  return Math.round(ms / (1000 * 60 * 60 * 24));
+export function diffDays(fromIso: string, toIso: string): number {
+  const ms = parseISODate(toIso).getTime() - parseISODate(fromIso).getTime();
+  return Math.round(ms / 86_400_000);
+}
+
+/** Current calendar date in Asia/Kolkata (YYYY-MM-DD). */
+export function getIstToday(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const year = parts.find((p) => p.type === 'year')?.value ?? '2026';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
 }
 
 export function formatShortDate(iso: string): string {
-  const dt = parseISO(iso);
+  const dt = parseISODate(iso);
   return `${String(dt.getUTCDate()).padStart(2, '0')} ${MONTHS[dt.getUTCMonth()]}`;
 }
 
-export function formatGroupDate(iso: string, todayIso: string): string {
-  const dt = parseISO(iso);
-  const label = `${dt.getUTCDate()} ${FULL_MONTHS[dt.getUTCMonth()]}`;
-  if (iso === todayIso) return `Today, ${label}`;
-  if (diffDaysISO(iso, todayIso) === 1) return `Yesterday, ${label}`;
-  return label;
+export function formatFullDate(iso: string): string {
+  const dt = parseISODate(iso);
+  return `${String(dt.getUTCDate()).padStart(2, '0')} ${MONTHS[dt.getUTCMonth()]} ${dt.getUTCFullYear()}`;
 }
 
-export function formatINR(value: number): string {
-  return `₹${value.toFixed(value >= 100 ? 0 : 1)}`;
+/** Neutralize spreadsheet formula injection when exporting CSV. */
+export function csvEscape(value: string | number): string {
+  const raw = String(value);
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\n\r]/.test(neutralized)) {
+    return `"${neutralized.replace(/"/g, '""')}"`;
+  }
+  return neutralized;
 }
 
-export function maskPhone(phone: string): string {
-  const cleaned = phone.replace(/\s+/g, '');
-  if (cleaned.length < 6) return phone;
-  return `${cleaned.slice(0, 3)} ${cleaned.slice(3, 8)} ${cleaned.slice(8)}`;
+export function buildStatementCsv(
+  rows: Array<{ event_date: string; event_type: string; amount_mb: number; note: string }>,
+): string {
+  const header = ['Date', 'Type', 'Amount (MB)', 'Note'].join(',');
+  const lines = rows.map((r) =>
+    [csvEscape(r.event_date), csvEscape(r.event_type), csvEscape(r.amount_mb), csvEscape(r.note)].join(
+      ',',
+    ),
+  );
+  return [header, ...lines].join('\n');
 }

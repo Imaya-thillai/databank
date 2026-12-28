@@ -1,48 +1,82 @@
-# Data Bank — Smart Internet Data Banking System
+# DataTank — Smart Data Wallet Simulator
 
-> **Unused today. Ready tomorrow.**  
-> A mobile-first web app built on **AWS Amplify Gen 3** for the **AWS Amplify your Ideas Competition** (`#daily-life-enhancement`).
+> **SIMULATOR ONLY:** DataTank has **no real telecom connection**, uses **no telecom brand names or logos**, and models mobile data banking purely for educational and competition demonstration.
 
-Millions of prepaid mobile users pay for fixed daily data allowances (e.g., 2 GB/day) and lose unused MB every midnight. **Data Bank** turns unused daily data into a transparent, FIFO-layered virtual **Data Tank** — saving eligible unused data overnight (up to a 10 GB cap, 30-day validity), warning you before oldest layers expire, and letting you redeem or share saved data on demand.
+DataTank is a responsive, full-width web application built with **React, TypeScript, Vite, plain CSS design tokens, Vitest, Playwright**, and **AWS Amplify Gen 3** (`aws amplifygen3`, PostgreSQL, built-in auth, Data API, and row-level security).
 
-## ✨ Highlights
+---
 
-- **Signature Layered Glass Data Tank:** Every saving day appears as its own liquid layer (oldest at the bottom, amber warning when expiring within 3 days, always paired with text & icon for accessibility).
-- **Idempotent FIFO Banking Engine:** `UNIQUE (user_id, credit_date)` prevents double credits; redemption and family gifting always deduct from the oldest unexpired layer first.
-- **Interactive Simulation Lab (for Judges):** Test `Run Midnight Rollover`, `Fast-forward +1 day`, `Log usage`, `Tank full (10 GB)`, `Empty tank`, and `Offline mode` live in seconds.
-- **Smart Value & Plan Insights:** Live estimated ₹ value saved, expiry risk alerts, and right-sized plan recommendations.
-- **Family Share Vault:** Gift expiring amber MB via a one-time share code so saved data never goes to waste.
-- **AWS Amplify Gen 3 Ready:** Includes `amplify.jsonc` + PostgreSQL Row Level Security (RLS) migration in `migrations/`. Runs out-of-the-box in persistent Demo Mode and connects cleanly to an Amplify Gen 3 backend when deployed.
+## Core Rules (Whole MB, `Asia/Kolkata`)
 
-## 🚀 Run Locally
+- **Daily quota:** `2,048 MB`
+- **Wallet cap:** `10,240 MB` (10 GB)
+- **Credit validity:** `30 days` (amber warning + text label when expiring within `3 days`)
+- **Spend order:** Today's remaining quota first, then saved credits **earliest expiry first** (FIFO)
+- **Daily settlement:**
+  ```text
+  credit = max(0, min(2048 - used, 10240 - live_balance))
+  ```
+- **Idempotency & lazy settlement:** No scheduler required. Whenever a user opens the app or spends data, all past unsettled days since `signup_date` settle oldest first using the live balance on each day. Missed days count as `0` used. Each day can be settled only once. Balances never go negative.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI["React + TS + Vite Web App\n(Full-width responsive UI)"] --> SDK["@aws-amplifygen3/backend-client-js\n(Publishable Key + User JWT)"]
+  SDK --> AUTH["Amplify Gen 3 /auth\nEmail + Password"]
+  SDK --> REST["Amplify Gen 3 /rest\nSELECT only + RPC writes"]
+  REST --> PG[("PostgreSQL\nRLS + Row Locks + Migrations")]
+```
+
+- **Read-only browser table grants:** `authenticated` has `SELECT` only on `profiles`, `settings`, `daily_usage`, `credits`, and `ledger`. The browser can **never** edit balances directly.
+- **Transactional RPCs (`migrations/20261228160000_init_datatank.sql`):** All writes run inside `SECURITY DEFINER` PostgreSQL functions with `set search_path = ''`, explicit `auth.uid()` checks, and `FOR UPDATE` row locks (`init_wallet`, `init_demo_wallet`, `set_consent`, `update_settings`, `settle_and_snapshot`, `spend_data`, `advance_demo_day`, `reset_demo_wallet`).
+- **One-click isolated Demo Access:** Uses Amplify Gen 3 email/password auth (email verification off by default) to create a unique throwaway account (`demo-<uuid>@demo.datatank.local`) per click so judges reach a populated wallet immediately without sharing state across visitors.
+- **Dual mode:** When `AMPLIFY_BACKEND_URL` and `AMPLIFY_BACKEND_PUBLISHABLE_KEY` are injected by Amplify Gen 3, the app runs against live PostgreSQL + Auth. Without them, it runs transparently in isolated Local Simulator mode (`localStorage`), clearly indicated in the top bar.
+
+---
+
+## Run Locally & Test
 
 ```bash
 npm install
-npm run dev
+npm run dev          # Frontend dev server (Local Simulator mode)
+npm test             # Vitest unit tests for rules, cap, expiry, FIFO, CSV, IST
+npm run typecheck    # TypeScript strict check
+npm run build        # Production build to dist/
 ```
 
-Build for production:
+With **Docker Desktop running**, boot the full local Amplify Gen 3 stack (PostgreSQL + Auth + Data API):
 
 ```bash
-npm run build
-npm run preview
+aws amplifygen3 local run
+aws amplifygen3 local db lint --level error
 ```
 
-## ☁️ Deploy on AWS Amplify Gen 3
+Run the Playwright E2E demo journey:
 
 ```bash
-# 1. Authenticate with AWS
+npx playwright install chromium
+npm run test:e2e
+```
+
+---
+
+## Deploy on AWS Amplify Gen 3 (Free Basic Plan)
+
+```bash
 aws login
-
-# 2. Create & verify your Amplify Gen 3 app (free Basic tier)
-aws amplifygen3 create --name databank
-
-# 3. Deploy preview (and later production after review)
-aws amplifygen3 deploy
+aws amplifygen3 create --name datatank
+aws amplifygen3 deploy                 # Preview environment
+aws amplifygen3 deploy -e production   # Production (only when ready)
 ```
 
-See `.env.example` for connecting the live Amplify Gen 3 Data API (`VITE_AMPLIFY_BACKEND_URL` and `VITE_AMPLIFY_BACKEND_PUBLISHABLE_KEY`).
+### Limits & Running Cost
+- **Estimated running cost:** **`$0/month`** within AWS Amplify Gen 3's Free Basic plan limits.
+- **Free-tier caveats:** Unused backends pause automatically after **7 days idle** (`aws amplifygen3 backend resume` wakes them); monthly BCU-hours and storage caps apply; the shared auth email sender caps at 100 emails/day (not consumed when email verification is off).
+- **Known limits:** True `auth."user"` deletion from the browser requires a small server route (`@aws-amplifygen3/adapter-nodejs` calling `createServerAdmin().deleteUser`). No real telecom API integration exists.
 
-## 📄 License
+## License
 
-Licensed under the [MIT License](LICENSE).
+MIT — see [LICENSE](LICENSE).

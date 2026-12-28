@@ -1,13 +1,14 @@
 import { useEffect, type ReactNode } from 'react';
+import { X } from 'lucide-react';
 
-interface BottomSheetProps {
+interface ModalProps {
   open: boolean;
-  onClose: () => void;
   titleId: string;
+  onClose: () => void;
   children: ReactNode;
 }
 
-export function BottomSheet({ open, onClose, titleId, children }: BottomSheetProps) {
+export function Modal({ open, titleId, onClose, children }: ModalProps) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -21,7 +22,7 @@ export function BottomSheet({ open, onClose, titleId, children }: BottomSheetPro
 
   return (
     <div
-      className="sheet-scrim"
+      className="modal-scrim"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -29,8 +30,16 @@ export function BottomSheet({ open, onClose, titleId, children }: BottomSheetPro
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="sheet-body">
-        <div className="sheet-handle" aria-hidden="true" />
+      <div className="modal-card" style={{ position: 'relative' }}>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={onClose}
+          aria-label="Close dialog"
+          style={{ position: 'absolute', top: 14, right: 14, minHeight: 40, width: 40, padding: 0 }}
+        >
+          <X size={18} />
+        </button>
         {children}
       </div>
     </div>

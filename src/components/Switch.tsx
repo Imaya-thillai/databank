@@ -1,10 +1,10 @@
 interface SwitchProps {
   checked: boolean;
-  onChange: (next: boolean) => void;
   label: string;
+  onChange: (next: boolean) => void;
 }
 
-export function Switch({ checked, onChange, label }: SwitchProps) {
+export function Switch({ checked, label, onChange }: SwitchProps) {
   return (
     <button
       type="button"

@@ -1,41 +1,37 @@
 import { AlertTriangle, Droplets } from 'lucide-react';
-import { getDaysLeft, isExpiringSoon, sortLayersOldestFirst, WALLET_CAP_MB } from '../lib/engine';
-import { formatData, formatShortDate } from '../lib/format';
-import type { TankLayer } from '../types/databank';
+import { EXPIRY_WARN_DAYS, WALLET_CAP_MB } from '../lib/constants';
+import { diffDays, formatMB, formatShortDate } from '../lib/format';
+import type { CreditRow } from '../types/datatank';
 
 interface DataTankProps {
-  layers: TankLayer[];
-  simDate: string;
+  credits: CreditRow[];
+  today: string;
   capMb?: number;
-  selectedLayerId?: string | null;
-  isRollingOver?: boolean;
-  onSelectLayer: (layer: TankLayer) => void;
+  compact?: boolean;
+  onSelectCredit?: (credit: CreditRow) => void;
 }
 
-const NON_AMBER_TONES = ['tank-layer-deep', 'tank-layer-teal', 'tank-layer-aqua'] as const;
+const NON_AMBER_CLASSES = ['tank-layer-deep', 'tank-layer-teal', 'tank-layer-aqua'] as const;
 
 export function DataTank({
-  layers,
-  simDate,
+  credits,
+  today,
   capMb = WALLET_CAP_MB,
-  selectedLayerId,
-  isRollingOver = false,
-  onSelectLayer,
+  compact = false,
+  onSelectCredit,
 }: DataTankProps) {
-  // Bottom of tank = oldest expiring layer (used first).
-  const ordered = sortLayersOldestFirst(layers);
-  // Display saving-days list newest-first (matches Figma top-to-bottom order).
-  const newestFirst = [...ordered].reverse();
+  // Soonest expiry sits at the bottom (spent first — FIFO).
+  const ordered = [...credits]
+    .filter((c) => c.remaining_mb > 0)
+    .sort((a, b) => a.expires_at.localeCompare(b.expires_at) || a.id - b.id);
 
   return (
-    <div className="tank-card-grid">
-      {/* Left: graduated 10 GB glass tank */}
+    <div className="tank-layout">
       <div
-        className="tank-shell"
+        className={`tank-vessel ${compact ? 'compact' : ''}`}
         role="group"
-        aria-label={`Data tank holding ${ordered.length} saved layer${ordered.length === 1 ? '' : 's'} out of ${formatData(capMb)} capacity`}
+        aria-label={`Data tank showing ${ordered.length} saved day layer${ordered.length === 1 ? '' : 's'} out of ${formatMB(capMb)} capacity`}
       >
-        {/* Capacity tick marks */}
         <div className="tank-scale" aria-hidden="true">
           {[10, 8, 6, 4, 2].map((gb) => (
             <span key={gb} className="tank-tick">
@@ -45,143 +41,138 @@ export function DataTank({
         </div>
 
         {ordered.length === 0 ? (
-          <div className="tank-empty-guide">
-            <Droplets size={24} strokeWidth={1.8} />
-            <span>Tank empty</span>
+          <div className="tank-empty">
+            <Droplets size={28} strokeWidth={1.8} />
+            <span>No saved data yet</span>
           </div>
         ) : (
-          ordered.map((layer, idx) => {
-            const pct = Math.max(8, (layer.remainingMb / capMb) * 100);
-            const expiring = isExpiringSoon(layer, simDate);
-            const daysLeft = getDaysLeft(layer, simDate);
-            const toneClass = expiring
+          ordered.map((credit, idx) => {
+            const daysLeft = Math.max(0, diffDays(today, credit.expires_at));
+            const expiringSoon = daysLeft <= EXPIRY_WARN_DAYS;
+            const pct = Math.max(10, (credit.remaining_mb / capMb) * 100);
+            const cls = expiringSoon
               ? 'tank-layer-amber'
-              : NON_AMBER_TONES[Math.min(idx, NON_AMBER_TONES.length - 1)];
+              : NON_AMBER_CLASSES[Math.min(idx, NON_AMBER_CLASSES.length - 1)];
 
             return (
               <button
-                key={layer.id}
+                key={credit.id}
                 type="button"
-                className={`tank-layer ${toneClass} ${selectedLayerId === layer.id ? 'selected' : ''}`}
+                className={`tank-layer ${cls}`}
                 style={{ height: `${pct}%` }}
-                onClick={() => onSelectLayer(layer)}
-                aria-label={`Saved ${formatData(layer.remainingMb)} on ${formatShortDate(layer.savedDate)}. ${
-                  expiring ? `Expiring soon in ${daysLeft} day${daysLeft === 1 ? '' : 's'}. Used first.` : `${daysLeft} days left.`
+                onClick={() => onSelectCredit?.(credit)}
+                aria-label={`Saved ${formatMB(credit.remaining_mb)} on ${formatShortDate(credit.source_date)}. ${
+                  expiringSoon
+                    ? `Expiring soon in ${daysLeft} days. Used first.`
+                    : `Expires in ${daysLeft} days.`
                 }`}
               >
                 <span className="tank-layer-label tabular">
-                  {expiring && <AlertTriangle size={10} strokeWidth={2.5} aria-hidden="true" />}
-                  {pct >= 11 ? formatData(layer.remainingMb) : ''}
+                  {expiringSoon && <AlertTriangle size={12} strokeWidth={2.5} aria-hidden="true" />}
+                  {formatMB(credit.remaining_mb)}
                 </span>
+                {pct >= 14 && (
+                  <span style={{ fontSize: 10, fontWeight: 700, opacity: 0.88 }}>
+                    {expiringSoon ? `${daysLeft}d` : formatShortDate(credit.source_date)}
+                  </span>
+                )}
               </button>
             );
           })
         )}
-
-        {isRollingOver && (
-          <div className="tank-rollover-overlay" aria-live="polite">
-            <div className="tank-drop-anim" title="Saving unused data..." />
-          </div>
-        )}
       </div>
 
-      {/* Right: interactive Saving Days legend */}
-      <div className="saving-days-list">
-        <span className="micro-label" style={{ marginBottom: 2 }}>
-          Saving days
-        </span>
+      {/* Interactive FIFO layers breakdown */}
+      <div className="layer-list">
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            marginBottom: 2,
+          }}
+        >
+          <span className="eyebrow">Spend order (soonest expiry first)</span>
+          <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-subtle)' }}>
+            Tap a layer
+          </span>
+        </div>
 
-        {newestFirst.length === 0 ? (
-          <div
-            style={{
-              fontSize: 12.5,
-              lineHeight: 1.45,
-              color: 'var(--color-ink-muted)',
-              padding: '8px 0',
-            }}
-          >
-            No layers yet. Every night, unused daily data stacks here from bottom to top.
+        {ordered.length === 0 ? (
+          <div className="card-subtle" style={{ fontSize: 13.5, color: 'var(--ink-muted)' }}>
+            Unused daily data is banked automatically when each day ends. Your first layer will
+            appear at the bottom of the tank.
           </div>
         ) : (
-          newestFirst.slice(0, 5).map((layer, idx) => {
-            const expiring = isExpiringSoon(layer, simDate);
-            const daysLeft = getDaysLeft(layer, simDate);
-            const oldestIdx = ordered.findIndex((l) => l.id === layer.id);
-            const dotColor = expiring
-              ? 'var(--color-amber)'
-              : oldestIdx >= 2
-                ? '#19c3b1'
-                : oldestIdx === 1
+          ordered.slice(0, 6).map((credit, idx) => {
+            const daysLeft = Math.max(0, diffDays(today, credit.expires_at));
+            const expiringSoon = daysLeft <= EXPIRY_WARN_DAYS;
+            const swatch = expiringSoon
+              ? 'var(--amber)'
+              : idx === 0
+                ? '#0b4f55'
+                : idx === 1
                   ? '#0f8b8d'
-                  : '#0b4f55';
+                  : '#19c3b1';
 
             return (
               <button
-                key={layer.id}
+                key={credit.id}
                 type="button"
-                className={`day-row ${expiring ? 'amber' : ''}`}
-                onClick={() => onSelectLayer(layer)}
-                aria-label={`Inspect ${formatShortDate(layer.savedDate)} layer (${formatData(layer.remainingMb)})`}
+                className={`layer-row ${expiringSoon ? 'amber' : ''}`}
+                onClick={() => onSelectCredit?.(credit)}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                  <span className="day-dot" style={{ background: dotColor }} aria-hidden="true" />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <span className="layer-swatch" style={{ background: swatch }} aria-hidden="true" />
                   <div style={{ minWidth: 0 }}>
                     <div
                       style={{
-                        fontSize: 12.5,
+                        fontSize: 13.5,
                         fontWeight: 800,
-                        color: expiring ? 'var(--color-amber-dark)' : 'var(--color-ink)',
+                        color: expiringSoon ? 'var(--amber-text)' : 'var(--ink)',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: 4,
+                        gap: 6,
+                        flexWrap: 'wrap',
                       }}
                     >
-                      {formatShortDate(layer.savedDate)}
-                      {expiring && (
-                        <AlertTriangle size={12} strokeWidth={2.4} aria-label="Expiring soon" />
+                      <span>Saved {formatShortDate(credit.source_date)}</span>
+                      {expiringSoon && (
+                        <span className="badge badge-amber" style={{ fontSize: 10, padding: '2px 7px' }}>
+                          <AlertTriangle size={10} /> Expiring soon
+                        </span>
                       )}
                     </div>
                     <div
                       style={{
-                        fontSize: 10.5,
-                        fontWeight: 600,
-                        color: expiring ? 'var(--color-amber-dark)' : 'var(--color-ink-subtle)',
+                        fontSize: 12,
+                        color: expiringSoon ? 'var(--amber-text)' : 'var(--ink-subtle)',
                       }}
                     >
-                      {expiring
-                        ? `${daysLeft}d left · Used first`
-                        : idx === 0 && ordered.length > 1
-                          ? `${daysLeft}d left · Newest`
-                          : `${daysLeft}d left`}
+                      Expires {formatShortDate(credit.expires_at)} ({daysLeft}d left)
+                      {idx === 0 ? ' · Used next' : ''}
                     </div>
                   </div>
                 </div>
                 <span
                   className="tabular"
                   style={{
-                    fontSize: 12.5,
+                    fontSize: 14,
                     fontWeight: 800,
-                    color: expiring ? 'var(--color-amber-dark)' : 'var(--color-teal)',
+                    color: expiringSoon ? 'var(--amber-text)' : 'var(--teal)',
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {formatData(layer.remainingMb)}
+                  {formatMB(credit.remaining_mb)}
                 </span>
               </button>
             );
           })
         )}
 
-        <div
-          style={{
-            fontSize: 10.5,
-            fontWeight: 600,
-            color: 'var(--color-ink-subtle)',
-            marginTop: 'auto',
-            lineHeight: 1.35,
-          }}
-        >
-          {formatData(capMb)} capacity · Tap any layer for expiry details
+        <div style={{ fontSize: 12, color: 'var(--ink-subtle)', marginTop: 2 }}>
+          Cap: {formatMB(capMb)} (10 GB) · Valid 30 days · Whole MB accounting
         </div>
       </div>
     </div>

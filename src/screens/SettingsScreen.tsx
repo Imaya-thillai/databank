@@ -1,159 +1,167 @@
-import { LogOut, RefreshCw, Smartphone } from 'lucide-react';
-import { BrandHeader } from '../components/BrandHeader';
+import { AlertTriangle, LogOut, ShieldCheck, Trash2 } from 'lucide-react';
 import { Switch } from '../components/Switch';
-import { CARRIER_PLANS, getPlan } from '../lib/engine';
-import { formatData } from '../lib/format';
-import type { DataBankState, UserSettings } from '../types/databank';
+import { formatMB } from '../lib/format';
+import type { AuthSessionUser, WalletSnapshot } from '../types/datatank';
 
 interface SettingsScreenProps {
-  state: DataBankState;
-  onUpdateSettings: (patch: Partial<UserSettings>) => void;
-  onChangePlan: (planId: string) => void;
-  onResetSample: () => void;
-  onRequestLogout: () => void;
+  user: AuthSessionUser;
+  snapshot: WalletSnapshot;
+  busy: boolean;
+  onToggleAutoUse: (next: boolean) => void;
+  onToggleConsent: (next: boolean) => void;
+  onSignOut: () => void;
+  onRequestDeleteAccount: () => void;
 }
 
 export function SettingsScreen({
-  state,
-  onUpdateSettings,
-  onChangePlan,
-  onResetSample,
-  onRequestLogout,
+  user,
+  snapshot,
+  busy,
+  onToggleAutoUse,
+  onToggleConsent,
+  onSignOut,
+  onRequestDeleteAccount,
 }: SettingsScreenProps) {
-  const plan = getPlan(state.planId);
-
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      <BrandHeader showBrand />
-      <div className="app-scroll with-nav">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 24, maxWidth: 820 }}>
+      <div className="page-header" style={{ marginBottom: 0 }}>
         <div>
-          <span className="micro-label">Preferences</span>
+          <span className="eyebrow">Preferences &amp; account</span>
           <h1 className="page-title">Settings</h1>
-          <p className="page-subtitle">Manage how Data Bank tracks and protects your tank.</p>
-        </div>
-
-        {/* Toggle preferences */}
-        <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 800 }}>Auto-use saved data</div>
-              <div style={{ fontSize: 12, color: 'var(--color-ink-muted)', marginTop: 2 }}>
-                Redeem oldest layer automatically when daily limit hits 0.
-              </div>
-            </div>
-            <Switch
-              checked={state.settings.autoUseSavedData}
-              onChange={(val) => onUpdateSettings({ autoUseSavedData: val })}
-              label="Auto-use saved data"
-            />
-          </div>
-
-          <div style={{ height: 1, background: 'var(--color-border)' }} />
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 800 }}>Notifications</div>
-              <div style={{ fontSize: 12, color: 'var(--color-ink-muted)', marginTop: 2 }}>
-                Expiry warnings (3 days prior) and low-balance nudges.
-              </div>
-            </div>
-            <Switch
-              checked={state.settings.notificationsEnabled}
-              onChange={(val) => onUpdateSettings({ notificationsEnabled: val })}
-              label="Notifications"
-            />
-          </div>
-
-          <div style={{ height: 1, background: 'var(--color-border)' }} />
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 800 }}>Usage tracking consent</div>
-              <div style={{ fontSize: 12, color: 'var(--color-ink-muted)', marginTop: 2 }}>
-                Pause overnight banking anytime without losing saved GB.
-              </div>
-            </div>
-            <Switch
-              checked={state.settings.consentGranted}
-              onChange={(val) => onUpdateSettings({ consentGranted: val })}
-              label="Usage tracking consent"
-            />
-          </div>
-        </section>
-
-        {/* Carrier plan adapter selector */}
-        <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Smartphone size={18} color="#0B4F55" />
-            <span className="micro-label">Plan &amp; universal carrier adapter</span>
-          </div>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 700 }}>Active demo operator</span>
-            <select
-              className="input"
-              value={state.planId}
-              onChange={(e) => onChangePlan(e.target.value)}
-              style={{ minHeight: 48, fontSize: 14 }}
-            >
-              {CARRIER_PLANS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.carrierName} — {p.planLabel} (₹{p.priceInr}/{p.validityDays}d)
-                </option>
-              ))}
-            </select>
-          </label>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(3, 1fr)',
-              gap: 8,
-              fontSize: 12,
-              background: 'var(--color-mint-card)',
-              borderRadius: 12,
-              padding: 10,
-              textAlign: 'center',
-            }}
-          >
-            <div>
-              <div style={{ color: 'var(--color-ink-subtle)', fontWeight: 700 }}>Daily</div>
-              <div className="tabular" style={{ fontWeight: 800, marginTop: 2 }}>
-                {formatData(plan.dailyQuotaMb)}
-              </div>
-            </div>
-            <div>
-              <div style={{ color: 'var(--color-ink-subtle)', fontWeight: 700 }}>Cap</div>
-              <div className="tabular" style={{ fontWeight: 800, marginTop: 2 }}>
-                {formatData(plan.rolloverCapMb)}
-              </div>
-            </div>
-            <div>
-              <div style={{ color: 'var(--color-ink-subtle)', fontWeight: 700 }}>Expiry</div>
-              <div className="tabular" style={{ fontWeight: 800, marginTop: 2 }}>
-                {plan.expiryDays} days
-              </div>
-            </div>
-          </div>
-          <div style={{ fontSize: 11.5, color: 'var(--color-ink-subtle)' }}>
-            Linked number: <strong className="tabular">{state.phoneNumber}</strong> (demo adapter)
-          </div>
-        </section>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <button type="button" className="btn btn-secondary" onClick={onResetSample}>
-            <RefreshCw size={16} />
-            Reset sample data (3.4 GB)
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ color: 'var(--color-danger)' }}
-            onClick={onRequestLogout}
-          >
-            <LogOut size={17} />
-            Log out
-          </button>
+          <p className="page-subtitle">
+            Control automatic saved-data spending, privacy consent, and account lifecycle.
+          </p>
         </div>
       </div>
+
+      {/* Wallet Preferences */}
+      <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 16,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 800 }}>Auto-use saved data</div>
+            <div style={{ fontSize: 13.5, color: 'var(--ink-muted)', marginTop: 2 }}>
+              Automatically spend earliest-expiring saved credits after today&apos;s 2,048 MB quota
+              runs out. When off, spending past quota is rejected.
+            </div>
+          </div>
+          <Switch
+            checked={snapshot.auto_use_saved}
+            label="Auto-use saved data"
+            onChange={onToggleAutoUse}
+          />
+        </div>
+
+        <div style={{ height: 1, background: 'var(--border)' }} />
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 16,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 800 }}>Simulation consent</div>
+            <div style={{ fontSize: 13.5, color: 'var(--ink-muted)', marginTop: 2 }}>
+              Confirms you understand DataTank stores simulated MB usage and no real telecom data.
+            </div>
+          </div>
+          <Switch
+            checked={snapshot.consent_granted}
+            label="Simulation consent"
+            onChange={onToggleConsent}
+          />
+        </div>
+      </section>
+
+      {/* Rules summary */}
+      <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <ShieldCheck size={18} color="#0B4F55" />
+          <h2 className="section-title">Wallet rules (whole MB)</h2>
+        </div>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+            gap: 12,
+          }}
+        >
+          {[
+            ['Daily quota', formatMB(snapshot.quota_mb)],
+            ['Wallet cap', formatMB(snapshot.cap_mb)],
+            ['Credit validity', `${snapshot.validity_days} days`],
+            ['Day boundary', snapshot.timezone],
+          ].map(([label, value]) => (
+            <div key={label} className="card-subtle">
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-subtle)' }}>
+                {label}
+              </div>
+              <div className="tabular" style={{ fontSize: 15, fontWeight: 800, marginTop: 4 }}>
+                {value}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Account */}
+      <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div>
+          <h2 className="section-title">Account</h2>
+          <div style={{ fontSize: 13.5, color: 'var(--ink-muted)', marginTop: 4 }}>
+            Signed in as <strong>{user.name}</strong> ({user.email}) ·{' '}
+            {user.isDemo ? 'Demo account' : 'Standard account'}
+          </div>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+          <button type="button" className="btn btn-secondary" onClick={onSignOut}>
+            <LogOut size={16} />
+            Sign out
+          </button>
+        </div>
+      </section>
+
+      {/* Danger zone */}
+      <section
+        className="card"
+        style={{
+          borderColor: 'var(--danger-border)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--danger)' }}>
+          <AlertTriangle size={18} />
+          <h2 className="section-title" style={{ color: 'var(--danger)' }}>
+            Danger zone
+          </h2>
+        </div>
+        <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-muted)' }}>
+          Permanently deletes your DataTank account, usage history, saved credits, and ledger rows.
+          This cannot be undone.
+        </p>
+        <div>
+          <button
+            type="button"
+            className="btn btn-danger-outline"
+            disabled={busy}
+            onClick={onRequestDeleteAccount}
+          >
+            <Trash2 size={16} />
+            Delete account
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

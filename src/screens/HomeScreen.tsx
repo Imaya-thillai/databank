@@ -1,365 +1,218 @@
-import { useState } from 'react';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
-  FastForward,
-  Gift,
-  Moon,
-  ShieldAlert,
-  Sparkles,
-  TrendingUp,
-} from 'lucide-react';
-import { BrandHeader } from '../components/BrandHeader';
+import { AlertTriangle, ArrowRight, FlaskConical, Sparkles } from 'lucide-react';
 import { DataTank } from '../components/DataTank';
-import { getExpiringSoonMb, getInsights, getPlan, getTotalSavedMb } from '../lib/engine';
-import { formatData, formatGbNumber, formatINR, formatShortDate } from '../lib/format';
-import type { DataBankState, TankLayer } from '../types/databank';
+import { diffDays, formatGB, formatMB, formatShortDate } from '../lib/format';
+import type { AppRoute, CreditRow, WalletSnapshot } from '../types/datatank';
 
 interface HomeScreenProps {
-  state: DataBankState;
-  selectedLayerId: string | null;
-  isRollingOver: boolean;
-  banner: { kind: 'success' | 'info' | 'amber'; text: string; ctaLabel?: string; onCta?: () => void } | null;
-  onSelectLayer: (layer: TankLayer) => void;
-  onOpenUse: () => void;
-  onOpenShare: () => void;
-  onEnableConsent: () => void;
-  onRollover: () => void;
-  onFastForward: () => void;
-  onAddUsage: (mb: number) => void;
-  onOpenAlerts: () => void;
+  snapshot: WalletSnapshot;
+  onSelectCredit: (credit: CreditRow) => void;
+  onNavigate: (route: AppRoute) => void;
 }
 
-export function HomeScreen({
-  state,
-  selectedLayerId,
-  isRollingOver,
-  banner,
-  onSelectLayer,
-  onOpenUse,
-  onOpenShare,
-  onEnableConsent,
-  onRollover,
-  onFastForward,
-  onAddUsage,
-  onOpenAlerts,
-}: HomeScreenProps) {
-  const [labOpen, setLabOpen] = useState(false);
-
-  const plan = getPlan(state.planId);
-  const totalSavedMb = getTotalSavedMb(state.layers);
-  const expiringSoonMb = getExpiringSoonMb(state.layers, state.simDate);
-  const isFull = totalSavedMb >= plan.rolloverCapMb;
-  const isEmpty = totalSavedMb === 0;
-  const leftTodayMb = Math.max(0, plan.dailyQuotaMb - state.usedTodayMb);
-  const usedPct = Math.min(100, Math.round((state.usedTodayMb / plan.dailyQuotaMb) * 100));
-  const dailyLow = leftTodayMb <= 300;
-  const insights = getInsights(state);
+export function HomeScreen({ snapshot, onSelectCredit, onNavigate }: HomeScreenProps) {
+  const quotaLeftMb = Math.max(0, snapshot.quota_mb - snapshot.used_today_mb);
+  const usedPct = Math.min(100, Math.round((snapshot.used_today_mb / snapshot.quota_mb) * 100));
+  const capPct = Math.min(100, Math.round((snapshot.saved_mb / snapshot.cap_mb) * 100));
+  const isEmpty = snapshot.saved_mb === 0;
+  const isFull = snapshot.saved_mb >= snapshot.cap_mb;
+  const nextExpiryDays = snapshot.next_expiry
+    ? Math.max(0, diffDays(snapshot.today, snapshot.next_expiry))
+    : null;
+  const nextExpirySoon = nextExpiryDays !== null && nextExpiryDays <= 3;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      <BrandHeader
-        rightSlot={
-          <span className="pill tabular" title="Simulated calendar date">
-            {formatShortDate(state.simDate)}
-          </span>
-        }
-      />
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+      <div className="page-header" style={{ marginBottom: 0 }}>
+        <div>
+          <span className="eyebrow">Dashboard · Asia/Kolkata</span>
+          <h1 className="page-title">Your DataTank</h1>
+          <p className="page-subtitle">
+            Monitor saved data layers, today&apos;s daily quota, and upcoming expiries at a glance.
+          </p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={() => onNavigate('simulator')}>
+          <FlaskConical size={17} />
+          Open simulator
+        </button>
+      </div>
 
-      <div className="app-scroll with-nav">
-        {/* Hero balance readout */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'flex-end',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-ink-muted)' }}>
-              Saved data
-            </div>
-            <div
-              className="tabular"
-              style={{
-                fontSize: 44,
-                lineHeight: 1.05,
-                fontWeight: 800,
-                letterSpacing: '-0.04em',
-                color: 'var(--color-ink)',
-                display: 'flex',
-                alignItems: 'baseline',
-                gap: 5,
-              }}
-            >
-              {formatGbNumber(totalSavedMb)}
-              <span style={{ fontSize: 20, fontWeight: 700, color: 'var(--color-ink-muted)' }}>
-                GB
-              </span>
-            </div>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
-            <span className="pill">{plan.expiryDays}-day expiry</span>
-            <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--color-teal)' }}>
-              ≈ {formatINR(insights.estimatedSavedInr)} value saved
+      {/* State callouts */}
+      {isFull && (
+        <div className="callout callout-teal" role="status">
+          <div className="callout-main">
+            <Sparkles size={19} style={{ flexShrink: 0, marginTop: 1 }} />
+            <span>
+              <strong>Tank full (10,240 MB cap reached).</strong> Spend saved data in the Simulator
+              to free room before the next day settles.
             </span>
           </div>
         </div>
+      )}
 
-        {/* Dynamic feedback banner (Rollover complete / Success / Info) */}
-        {banner && (
+      {isEmpty && (
+        <div className="callout callout-teal" role="status">
+          <div className="callout-main">
+            <Sparkles size={19} style={{ flexShrink: 0, marginTop: 1 }} />
+            <span>
+              <strong>Your tank is empty.</strong> Unused MB from today&apos;s 2,048 MB quota will
+              appear here when the day settles.
+            </span>
+          </div>
+        </div>
+      )}
+
+      {snapshot.expiring_soon_mb > 0 && (
+        <div className="callout callout-amber" role="alert">
+          <div className="callout-main">
+            <AlertTriangle size={19} style={{ flexShrink: 0, marginTop: 1 }} />
+            <span>
+              <strong className="tabular">{formatMB(snapshot.expiring_soon_mb)}</strong> expires
+              within 3 days. Saved data is always deducted earliest expiry first.
+            </span>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('simulator')}>
+            Use now
+          </button>
+        </div>
+      )}
+
+      {/* 4 KPI summary cards */}
+      <section className="kpi-grid" aria-label="Wallet summary metrics">
+        <div className="kpi-card">
+          <span className="eyebrow">Total saved</span>
+          <div className="kpi-value tabular">{formatMB(snapshot.saved_mb)}</div>
+          <div className="kpi-sub tabular">
+            {formatGB(snapshot.saved_mb)} · {capPct}% of 10,240 MB cap
+          </div>
+        </div>
+
+        <div className="kpi-card">
+          <span className="eyebrow">Today&apos;s usage</span>
+          <div className="kpi-value tabular">{formatMB(snapshot.used_today_mb)}</div>
+          <div className="progress-track" style={{ marginTop: 4 }} role="progressbar" aria-valuenow={usedPct} aria-valuemin={0} aria-valuemax={100}>
+            <div className={`progress-fill ${quotaLeftMb <= 300 ? 'high' : ''}`} style={{ width: `${usedPct}%` }} />
+          </div>
+          <div className="kpi-sub tabular">
+            {formatMB(quotaLeftMb)} left of {formatMB(snapshot.quota_mb)} quota
+          </div>
+        </div>
+
+        <div className={`kpi-card ${nextExpirySoon ? 'amber' : ''}`}>
+          <span
+            className="eyebrow"
+            style={{ color: nextExpirySoon ? 'var(--amber-text)' : undefined }}
+          >
+            Next expiry
+          </span>
           <div
-            className={
-              banner.kind === 'amber'
-                ? 'card-amber'
-                : banner.kind === 'success'
-                  ? 'card-success'
-                  : 'card-mint'
-            }
-            role="status"
+            className="kpi-value tabular"
+            style={{ color: nextExpirySoon ? 'var(--amber-text)' : undefined }}
+          >
+            {snapshot.next_expiry ? formatShortDate(snapshot.next_expiry) : 'None'}
+          </div>
+          <div
+            className="kpi-sub"
+            style={{ color: nextExpirySoon ? 'var(--amber-text)' : undefined }}
+          >
+            {nextExpiryDays === null
+              ? 'No active credits'
+              : nextExpirySoon
+                ? `Expiring soon · ${nextExpiryDays} day${nextExpiryDays === 1 ? '' : 's'} left`
+                : `In ${nextExpiryDays} days`}
+          </div>
+        </div>
+
+        <div className="kpi-card">
+          <span className="eyebrow">Active layers</span>
+          <div className="kpi-value tabular">{snapshot.credits.length}</div>
+          <div className="kpi-sub">
+            Auto-use: <strong>{snapshot.auto_use_saved ? 'On' : 'Off'}</strong> · Valid 30 days
+          </div>
+        </div>
+      </section>
+
+      {/* Main data tank + Recent activity */}
+      <div className="two-col-grid">
+        <section className="card" aria-label="Layered data tank">
+          <div
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 10,
-              fontSize: 13,
-              fontWeight: 700,
+              gap: 12,
+              marginBottom: 20,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              {banner.kind === 'amber' ? (
-                <AlertTriangle size={18} />
-              ) : (
-                <CheckCircle2 size={18} />
-              )}
-              <span>{banner.text}</span>
-            </div>
-            {banner.ctaLabel && banner.onCta && (
-              <button
-                type="button"
-                className="btn-sm btn-secondary"
-                onClick={banner.onCta}
-              >
-                {banner.ctaLabel}
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Screen 25: Permission paused state */}
-        {!state.settings.consentGranted && (
-          <div className="card-amber" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-              <ShieldAlert size={20} style={{ flexShrink: 0, marginTop: 1 }} />
-              <div>
-                <div className="micro-label" style={{ color: 'var(--color-amber-dark)' }}>
-                  Permission not granted
-                </div>
-                <div style={{ fontSize: 14, fontWeight: 800, marginTop: 2 }}>Saving is paused</div>
-                <div style={{ fontSize: 12.5, marginTop: 2 }}>
-                  Allow daily usage access so unused MB can enter your tank overnight.
-                </div>
+            <div>
+              <h2 className="section-title">Data tank</h2>
+              <div style={{ fontSize: 13, color: 'var(--ink-muted)', marginTop: 2 }}>
+                One layer per saved day. Soonest expiry sits at the bottom and is used first.
               </div>
             </div>
-            <button type="button" className="btn btn-primary" onClick={onEnableConsent}>
-              Enable usage permission
-            </button>
+            <span className="badge badge-teal tabular">{capPct}% full</span>
           </div>
-        )}
-
-        {/* Signature Glass Data Tank card */}
-        <section className="card" aria-label="Virtual Data Tank">
           <DataTank
-            layers={state.layers}
-            simDate={state.simDate}
-            capMb={plan.rolloverCapMb}
-            selectedLayerId={selectedLayerId}
-            isRollingOver={isRollingOver}
-            onSelectLayer={onSelectLayer}
+            credits={snapshot.credits}
+            today={snapshot.today}
+            capMb={snapshot.cap_mb}
+            onSelectCredit={onSelectCredit}
           />
         </section>
 
-        {/* Empty tank callout (State 18) */}
-        {isEmpty && (
-          <div className="card-mint" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <Sparkles size={18} color="#0B4F55" />
-            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-teal)' }}>
-              Your first unused MB will appear here tonight.
-            </div>
-          </div>
-        )}
-
-        {/* Tank full callout (State 22) */}
-        {isFull && (
-          <div
-            className="card-mint"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-              fontSize: 13,
-              fontWeight: 700,
-              color: 'var(--color-teal)',
-            }}
-          >
-            <span>Tank full · 10 GB cap reached</span>
-            <button type="button" className="btn-sm btn-primary" onClick={onOpenUse}>
-              Free room
+        <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <h2 className="section-title">Recent ledger</h2>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => onNavigate('statement')}
+            >
+              Full statement <ArrowRight size={14} />
             </button>
           </div>
-        )}
 
-        {/* Amber expiry strip (strictly amber for ≤ 3 day warnings) */}
-        {expiringSoonMb > 0 && (
-          <button
-            type="button"
-            className="card-amber"
-            onClick={onOpenAlerts}
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              textAlign: 'left',
-              gap: 8,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <AlertTriangle size={18} strokeWidth={2.4} style={{ flexShrink: 0 }} />
-              <span className="tabular" style={{ fontSize: 13, fontWeight: 800 }}>
-                {formatData(expiringSoonMb)} expires within 3 days · Used first
-              </span>
+          {snapshot.ledger.length === 0 ? (
+            <div className="card-subtle" style={{ fontSize: 13.5, color: 'var(--ink-muted)' }}>
+              No activity recorded yet.
             </div>
-            <ChevronRight size={18} />
-          </button>
-        )}
-
-        {/* Today's usage card */}
-        <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-            <div>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--color-ink-muted)' }}>
-                Today&apos;s usage · {plan.carrierName}
-              </div>
-              <div className="tabular" style={{ fontSize: 19, fontWeight: 800, marginTop: 2 }}>
-                {formatData(state.usedTodayMb)}{' '}
-                <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--color-ink-muted)' }}>
-                  of {formatData(plan.dailyQuotaMb)}
-                </span>
-              </div>
-            </div>
-            <span
-              className={`pill tabular ${dailyLow ? 'pill-amber' : ''}`}
-            >
-              {formatData(leftTodayMb)} left today
-            </span>
-          </div>
-          <div className="usage-track" role="progressbar" aria-valuenow={usedPct} aria-valuemin={0} aria-valuemax={100}>
-            <div className={`usage-fill ${dailyLow ? 'low' : ''}`} style={{ width: `${usedPct}%` }} />
-          </div>
-        </section>
-
-        {/* Primary CTA + Family Share innovation */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10 }}>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={isEmpty || isRollingOver}
-            onClick={onOpenUse}
-          >
-            {isRollingOver ? 'Saving unused data...' : 'Use saved data'}
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ width: 54, padding: 0 }}
-            disabled={totalSavedMb < 250 || isRollingOver}
-            onClick={onOpenShare}
-            aria-label="Share expiring data with family"
-            title="Family Share Vault"
-          >
-            <Gift size={20} />
-          </button>
-        </div>
-
-        {/* Smart Value & Plan Right-Sizing Insight */}
-        <section className="card" style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-          <div
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 12,
-              background: 'var(--color-aqua-tint)',
-              color: 'var(--color-teal)',
-              display: 'grid',
-              placeItems: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <TrendingUp size={19} />
-          </div>
-          <div>
-            <div className="micro-label">Smart insight</div>
-            <div style={{ fontSize: 12.5, lineHeight: 1.45, color: 'var(--color-ink)', marginTop: 2 }}>
-              {insights.suggestedPlanTip}
-            </div>
-          </div>
-        </section>
-
-        {/* Collapsible Mobile Simulation Lab (so mobile judges can test rollover too!) */}
-        <section className="card" style={{ padding: 0, overflow: 'hidden' }}>
-          <button
-            type="button"
-            onClick={() => setLabOpen((v) => !v)}
-            style={{
-              width: '100%',
-              minHeight: 48,
-              border: 'none',
-              background: 'transparent',
-              padding: '0 16px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              fontWeight: 800,
-              fontSize: 12.5,
-              color: 'var(--color-teal)',
-            }}
-            aria-expanded={labOpen}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-              <Moon size={15} />
-              Demo simulator (rollover &amp; clock)
-            </span>
-            {labOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-          </button>
-          {labOpen && (
-            <div
-              style={{
-                padding: '0 14px 14px',
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 8,
-              }}
-            >
-              <button type="button" className="panel-btn primary" onClick={onRollover}>
-                <Moon size={13} />
-                Midnight rollover
-              </button>
-              <button type="button" className="panel-btn" onClick={onFastForward}>
-                <FastForward size={13} />
-                +1 day clock
-              </button>
-              <button type="button" className="panel-btn" onClick={() => onAddUsage(350)}>
-                +350 MB used
-              </button>
-              <button type="button" className="panel-btn" onClick={() => onAddUsage(800)}>
-                +800 MB used
-              </button>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {snapshot.ledger.slice(0, 6).map((row) => (
+                <div
+                  key={row.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    padding: '10px 12px',
+                    borderRadius: 12,
+                    background: 'var(--surface-subtle)',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--ink)' }}>
+                      {row.note}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--ink-subtle)' }}>
+                      {formatShortDate(row.event_date)}
+                    </div>
+                  </div>
+                  <span
+                    className={`badge tabular ${
+                      row.event_type === 'saved'
+                        ? 'badge-success'
+                        : row.event_type === 'expired'
+                          ? 'badge-amber'
+                          : 'badge-neutral'
+                    }`}
+                  >
+                    {row.event_type === 'saved' ? '+' : '−'}
+                    {formatMB(row.amount_mb)}
+                  </span>
+                </div>
+              ))}
             </div>
           )}
         </section>
