@@ -189,6 +189,10 @@ as $$
   );
 $$;
 
+grant usage on schema private to authenticated;
+revoke execute on function private.is_operator() from public, anon;
+grant execute on function private.is_operator() to authenticated;
+
 -- Enable Row Level Security on every table
 alter table public.app_users enable row level security;
 alter table public.plan_rules enable row level security;

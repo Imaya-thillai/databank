@@ -1,6 +1,6 @@
 {
-  "name": "datatank",
-  "spa_fallback": true,
+  "name": "databank",
+  "spa_fallback": "/index.html",
   "env": {
     "production": {},
     "preview": {}
