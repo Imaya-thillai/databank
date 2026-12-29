@@ -7,11 +7,13 @@ import {
   EngineError,
   getReconciliationReport,
   getSimBalanceMb,
+  issueDataVoucher,
   operatorRefundRedemption,
   operatorRetryRedemption,
   operatorUpdatePlanRule,
   requestRedemption,
   settleSimDay,
+  switchSimPlan,
 } from '../../src/lib/walletEngine';
 
 describe('DataTank B2B wallet engine & MockOperatorAdapter', () => {
@@ -127,5 +129,32 @@ describe('DataTank B2B wallet engine & MockOperatorAdapter', () => {
     checkRateLimit(world, 'pilot:test@op.test', 3, 60_000, 1001);
     checkRateLimit(world, 'pilot:test@op.test', 3, 60_000, 1002);
     expect(() => checkRateLimit(world, 'pilot:test@op.test', 3, 60_000, 1003)).toThrow('Too many');
+  });
+
+  it('supports 3.0 GB/day plan preset and issues data vouchers vs Phase-0 partner perks', () => {
+    const world = createDemoWorld('user-a', '2026-12-29');
+    expect(world.plans.some((p) => p.planId === 'fixed-3gb' && p.dailyQuotaMb === 3072)).toBe(true);
+
+    switchSimPlan(world, 'user-a', 'sim-1', 'fixed-3gb');
+    const sim = world.sims[0];
+    sim.settledDates = [];
+    sim.operatorUsedTodayMb = 1072;
+    expect(settleSimDay(world, sim, '2026-12-29')).toBe(2000);
+
+    // Linked carrier: deducts FIFO MB and issues confirmed data voucher
+    const before = getSimBalanceMb(world, 'sim-1', '2026-12-29');
+    const v1 = issueDataVoucher(world, 'user-a', 'sim-1', 250, { txId: 'vch-test-1' });
+    expect(v1.kind).toBe('data_voucher');
+    expect(getSimBalanceMb(world, 'sim-1', '2026-12-29')).toBe(before - 250);
+
+    // Missing carrier link: issues non-cash partner perk ticket WITHOUT deducting MB
+    applySimLifecycle(world, 'user-a', 'sim-1', 'toggle_missing_link');
+    const afterLinked = getSimBalanceMb(world, 'sim-1', '2026-12-29');
+    const v2 = issueDataVoucher(world, 'user-a', 'sim-1', 300, { txId: 'vch-perk-1' });
+    expect(v2.kind).toBe('partner_perk_estimate');
+    expect(getSimBalanceMb(world, 'sim-1', '2026-12-29')).toBe(afterLinked);
+
+    // Unlimited plan cannot generate vouchers
+    expect(() => issueDataVoucher(world, 'user-a', 'sim-2', 100)).toThrow('Unlimited');
   });
 });

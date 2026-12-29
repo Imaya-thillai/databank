@@ -99,6 +99,18 @@ export interface SupportTicket {
   createdDate: string;
 }
 
+export interface VoucherRecord {
+  code: string;
+  txId: string;
+  simId: string;
+  ownerId: string;
+  kind: 'data_voucher' | 'partner_perk_estimate';
+  amountMb: number;
+  status: 'issued' | 'redeemed';
+  note: string;
+  createdDate: string;
+}
+
 export interface PilotRequest {
   id: string;
   name: string;
@@ -114,6 +126,7 @@ export interface WalletWorld {
   sims: SimAccount[];
   credits: CreditLot[];
   redemptions: RedemptionRecord[];
+  vouchers: VoucherRecord[];
   ledger: WalletLedgerRow[];
   auditLog: AuditEntry[];
   tickets: SupportTicket[];
@@ -132,8 +145,20 @@ export class EngineError extends Error {
 
 export const DEFAULT_PLANS: PlanRule[] = [
   {
+    planId: 'fixed-1.5gb',
+    label: 'Prepaid Fixed 1,536 MB/day (1.5 GB)',
+    isUnlimited: false,
+    isEligible: true,
+    dailyQuotaMb: 1536,
+    capMb: 10240,
+    validityDays: 30,
+    dailyRedemptionLimitMb: 1536,
+    offPeakStart: '22:00',
+    offPeakEnd: '06:00',
+  },
+  {
     planId: 'fixed-2gb',
-    label: 'Prepaid Fixed 2,048 MB/day',
+    label: 'Prepaid Fixed 2,048 MB/day (2.0 GB)',
     isUnlimited: false,
     isEligible: true,
     dailyQuotaMb: 2048,
@@ -144,14 +169,14 @@ export const DEFAULT_PLANS: PlanRule[] = [
     offPeakEnd: '06:00',
   },
   {
-    planId: 'fixed-1.5gb',
-    label: 'Prepaid Fixed 1,536 MB/day',
+    planId: 'fixed-3gb',
+    label: 'Prepaid Fixed 3,072 MB/day (3.0 GB)',
     isUnlimited: false,
     isEligible: true,
-    dailyQuotaMb: 1536,
+    dailyQuotaMb: 3072,
     capMb: 10240,
     validityDays: 30,
-    dailyRedemptionLimitMb: 1536,
+    dailyRedemptionLimitMb: 3072,
     offPeakStart: '22:00',
     offPeakEnd: '06:00',
   },
@@ -605,6 +630,102 @@ export function applySimLifecycle(
   return sim;
 }
 
+/** Switch a SIM to any configured plan (applies new rules going forward). */
+export function switchSimPlan(
+  world: WalletWorld,
+  actorId: string,
+  simId: string,
+  planId: string,
+): SimAccount {
+  const sim = world.sims.find((s) => s.simId === simId && s.ownerId === actorId);
+  if (!sim) throw new EngineError('FORBIDDEN', 'SIM does not belong to this subscriber.');
+  const plan = getPlan(world, planId);
+  sim.planId = plan.planId;
+  sim.enrolled = plan.isEligible && !plan.isUnlimited;
+  appendAudit(
+    world,
+    'subscriber',
+    actorId,
+    'switch_plan',
+    simId,
+    sim.today,
+    `Switched plan to ${plan.label} (eligible=${plan.isEligible})`,
+  );
+  return sim;
+}
+
+/**
+ * Issue either:
+ *  - `data_voucher`: converts eligible saved MB (FIFO debit via OperatorAdapter) into a single-use voucher code.
+ *  - `partner_perk_estimate`: Phase-0 fallback when operator link is missing; creates an illustrative
+ *    non-cash partner perk ticket WITHOUT transferring any cellular data or assigning currency value.
+ */
+export function issueDataVoucher(
+  world: WalletWorld,
+  actorId: string,
+  simId: string,
+  amountMb: number,
+  options?: { txId?: string },
+): VoucherRecord {
+  if (!Number.isInteger(amountMb) || amountMb <= 0) {
+    throw new EngineError('INVALID_AMOUNT', 'Voucher amount must be a positive whole MB integer.');
+  }
+  const sim = world.sims.find((s) => s.simId === simId && s.ownerId === actorId);
+  if (!sim) throw new EngineError('FORBIDDEN', 'SIM does not belong to this subscriber.');
+  const plan = getPlan(world, sim.planId);
+
+  if (plan.isUnlimited || !plan.isEligible) {
+    throw new EngineError('INELIGIBLE_PLAN', 'Unlimited plans cannot generate data vouchers or perk tickets.');
+  }
+
+  const txId = options?.txId ?? nextTx('vch');
+  const existing = world.vouchers.find((v) => v.txId === txId);
+  if (existing) return existing;
+
+  const code = `DT-${txId.slice(-6).toUpperCase()}`;
+
+  if (sim.operatorLinkStatus === 'missing') {
+    const voucher: VoucherRecord = {
+      code,
+      txId,
+      simId: sim.simId,
+      ownerId: sim.ownerId,
+      kind: 'partner_perk_estimate',
+      amountMb,
+      status: 'issued',
+      note: 'Simulated partner perk ticket from estimated unused MB (no cellular data transferred, no rupee value).',
+      createdDate: sim.today,
+    };
+    world.vouchers.unshift(voucher);
+    appendAudit(world, 'subscriber', actorId, 'issue_partner_perk', txId, sim.today, `Estimate perk ticket ${code} (${amountMb} MB)`);
+    return voucher;
+  }
+
+  // Linked operator: reserve & confirm FIFO debit via OperatorAdapter
+  const redemption = requestRedemption(world, actorId, simId, amountMb, {
+    txId,
+    faultOverride: 'ok',
+  });
+  if (redemption.status !== 'confirmed') {
+    throw new EngineError('VOUCHER_FAILED', 'Operator did not confirm voucher debit.');
+  }
+
+  const voucher: VoucherRecord = {
+    code,
+    txId: redemption.txId,
+    simId: sim.simId,
+    ownerId: sim.ownerId,
+    kind: 'data_voucher',
+    amountMb,
+    status: 'issued',
+    note: `Single-use data voucher backed by confirmed operator debit (${redemption.operatorAckId}).`,
+    createdDate: sim.today,
+  };
+  world.vouchers.unshift(voucher);
+  appendAudit(world, 'subscriber', actorId, 'issue_data_voucher', txId, sim.today, `Issued voucher ${code} (${amountMb} MB)`);
+  return voucher;
+}
+
 export function getReconciliationReport(world: WalletWorld) {
   const ledgerConfirmedMb = world.redemptions
     .filter((r) => r.status === 'confirmed')
@@ -795,6 +916,19 @@ export function createDemoWorld(ownerId = 'demo-subscriber-1', today = '2026-12-
     sims: [sim1, sim2],
     credits,
     redemptions,
+    vouchers: [
+      {
+        code: 'DT-SEED01',
+        txId: 'vch-seed-01',
+        simId: 'sim-1',
+        ownerId,
+        kind: 'data_voucher',
+        amountMb: 200,
+        status: 'issued',
+        note: 'Sample single-use data voucher (no rupee value assigned).',
+        createdDate: addDays(today, -3),
+      },
+    ],
     ledger,
     auditLog: [
       {

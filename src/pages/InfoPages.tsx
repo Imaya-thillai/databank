@@ -91,6 +91,16 @@ export function HowItWorksPage() {
           encryption, MFA, and CloudWatch monitoring.
         </p>
       </section>
+
+      <section className="panel">
+        <h2 className="panel-title">Phase-0 fallback: vouchers &amp; non-cash partner perks</h2>
+        <p style={{ margin: 0, fontSize: 14, color: 'var(--muted)', maxWidth: '72ch' }}>
+          Third-party apps cannot pause expiration or move cellular MB on their own without an
+          operator API. When no carrier link exists, DataTank disables raw MB redemption and can
+          instead issue <strong>non-cash partner perk tickets</strong> based on estimated unused
+          usage — keeping zero rupee value attached to raw megabytes.
+        </p>
+      </section>
     </div>
   );
 }
@@ -236,12 +246,16 @@ export function PilotPage({
           </section>
 
           <section className="panel">
-            <h2 className="panel-title">Proposed pricing model (open)</h2>
+            <h2 className="panel-title">Carrier revenue &amp; pricing models (proposed, open)</h2>
             <p style={{ margin: 0, fontSize: 14, color: 'var(--muted)' }}>
-              No fixed price numbers are published yet. Options to discuss with an operator: a
-              scoped sandbox setup fee or a per-active-enrolled-SIM monthly model agreed during the
-              pilot review.
+              Carriers rely on daily expiry to manage congestion and encourage upgrades. No fixed
+              prices or lift percentages are claimed yet; options to explore with an operator:
             </p>
+            <div style={{ fontSize: 14, color: 'var(--muted)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div>• Scoped sandbox setup fee or per-active-enrolled-SIM monthly SaaS</div>
+              <div>• Optional commission or revenue share on operator-approved upgrade offers</div>
+              <div>• Alternative Phase-0 model: advertiser-funded partner perks/coupons (no billing change required)</div>
+            </div>
           </section>
         </div>
 

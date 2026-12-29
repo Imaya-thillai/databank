@@ -139,6 +139,21 @@ create table public.pilot_requests (
   created_at   timestamptz not null default now()
 );
 
+create table public.vouchers (
+  tx_id        text primary key,
+  code         text not null unique,
+  sim_id       uuid not null references public.sims(sim_id) on delete cascade,
+  owner_id     text not null default auth.uid() references auth."user"(id) on delete cascade,
+  kind         text not null check (kind in ('data_voucher', 'partner_perk_estimate')),
+  amount_mb    integer not null check (amount_mb > 0),
+  status       text not null default 'issued' check (status in ('issued', 'redeemed')),
+  note         text not null default '',
+  created_date date not null,
+  created_at   timestamptz not null default now()
+);
+
+create index vouchers_owner_idx on public.vouchers (owner_id, created_at desc);
+
 create table public.rate_limits (
   bucket_key text not null,
   window_ts  timestamptz not null default now(),
@@ -147,11 +162,12 @@ create table public.rate_limits (
 
 create index rate_limits_key_ts_idx on public.rate_limits (bucket_key, window_ts desc);
 
--- Seed default generic plan rules (no telecom brand names)
+-- Seed default generic plan rules (1.5 GB, 2.0 GB, 3.0 GB, Unlimited ineligible — no telecom brand names)
 insert into public.plan_rules (plan_id, label, is_unlimited, is_eligible, daily_quota_mb, cap_mb, validity_days, daily_redemption_limit_mb)
 values
-  ('fixed-2gb', 'Prepaid Fixed 2,048 MB/day', false, true, 2048, 10240, 30, 2048),
-  ('fixed-1.5gb', 'Prepaid Fixed 1,536 MB/day', false, true, 1536, 10240, 30, 1536),
+  ('fixed-1.5gb', 'Prepaid Fixed 1,536 MB/day (1.5 GB)', false, true, 1536, 10240, 30, 1536),
+  ('fixed-2gb', 'Prepaid Fixed 2,048 MB/day (2.0 GB)', false, true, 2048, 10240, 30, 2048),
+  ('fixed-3gb', 'Prepaid Fixed 3,072 MB/day (3.0 GB)', false, true, 3072, 10240, 30, 3072),
   ('unlimited-plan', 'Unlimited Data Plan (Ineligible)', true, false, 0, 0, 30, 0)
 on conflict (plan_id) do nothing;
 
@@ -183,6 +199,7 @@ alter table public.redemptions enable row level security;
 alter table public.ledger enable row level security;
 alter table public.audit_log enable row level security;
 alter table public.support_tickets enable row level security;
+alter table public.vouchers enable row level security;
 alter table public.pilot_requests enable row level security;
 alter table public.rate_limits enable row level security;
 
@@ -214,13 +231,16 @@ create policy "audit_select_op" on public.audit_log for select to authenticated
 create policy "tickets_select_own_or_op" on public.support_tickets for select to authenticated
   using ((select auth.uid()) = owner_id or (select private.is_operator()));
 
+create policy "vouchers_select_own_or_op" on public.vouchers for select to authenticated
+  using ((select auth.uid()) = owner_id or (select private.is_operator()));
+
 create policy "pilot_select_op" on public.pilot_requests for select to authenticated
   using ((select private.is_operator()));
 
 -- Explicit SELECT-only browser grants (zero INSERT/UPDATE/DELETE grants)
 grant select on public.plan_rules to anon, authenticated;
 grant select on public.app_users, public.sims, public.daily_usage, public.credits,
-  public.redemptions, public.ledger, public.audit_log, public.support_tickets, public.pilot_requests
+  public.redemptions, public.vouchers, public.ledger, public.audit_log, public.support_tickets, public.pilot_requests
   to authenticated;
 
 -- Rate-limited public pilot submission RPC

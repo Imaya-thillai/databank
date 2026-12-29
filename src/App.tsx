@@ -10,10 +10,12 @@ import {
   checkRateLimit,
   createDemoWorld,
   EngineError,
+  issueDataVoucher,
   operatorRefundRedemption,
   operatorRetryRedemption,
   operatorUpdatePlanRule,
   requestRedemption,
+  switchSimPlan,
   type PlanRule,
   type UserRole,
   type WalletWorld,
@@ -95,6 +97,30 @@ export default function App() {
       notify(`Updated SIM state: ${action.replace(/_/g, ' ')}.`);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Lifecycle action failed.');
+    }
+  };
+
+  const handleSwitchPlan = (simId: string, planId: string) => {
+    try {
+      switchSimPlan(world, 'demo-subscriber-1', simId, planId);
+      bump();
+      notify(`Switched SIM plan to ${planId}.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not switch plan.');
+    }
+  };
+
+  const handleIssueVoucher = (simId: string, amountMb: number) => {
+    try {
+      const v = issueDataVoucher(world, 'demo-subscriber-1', simId, amountMb);
+      bump();
+      notify(
+        v.kind === 'partner_perk_estimate'
+          ? `Perk ticket ${v.code} issued from estimate (no cellular data transferred).`
+          : `Data voucher ${v.code} issued (${v.amountMb} MB confirmed).`,
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not issue voucher.');
     }
   };
 
@@ -251,6 +277,8 @@ export default function App() {
             world={world}
             onRedeem={handleRedeem}
             onAdvanceDay={handleAdvanceDay}
+            onSwitchPlan={handleSwitchPlan}
+            onIssueVoucher={handleIssueVoucher}
             onLifecycle={handleLifecycle}
             onCreateTicket={handleCreateTicket}
             onReset={handleReset}

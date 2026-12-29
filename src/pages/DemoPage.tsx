@@ -14,6 +14,8 @@ interface DemoPageProps {
   world: WalletWorld;
   onRedeem: (simId: string, amountMb: number, opts: { offline: boolean; fault: FaultMode }) => void;
   onAdvanceDay: (simId: string) => void;
+  onSwitchPlan: (simId: string, planId: string) => void;
+  onIssueVoucher: (simId: string, amountMb: number) => void;
   onLifecycle: (
     simId: string,
     action: 'change_plan_unlimited' | 'change_plan_fixed' | 'number_change' | 'reverify' | 'port_out' | 'toggle_missing_link',
@@ -33,6 +35,8 @@ export function DemoPage({
   world,
   onRedeem,
   onAdvanceDay,
+  onSwitchPlan,
+  onIssueVoucher,
   onLifecycle,
   onCreateTicket,
   onReset,
@@ -50,6 +54,7 @@ export function DemoPage({
   const balanceMb = getSimBalanceMb(world, sim.simId, sim.today);
   const selectedCredit = credits.find((c) => c.txId === selectedTxId) ?? credits[0] ?? null;
   const ledgerRows = world.ledger.filter((l) => l.simId === sim.simId);
+  const simVouchers = world.vouchers.filter((v) => v.simId === sim.simId);
 
   const exportCsv = () => {
     const csv = buildStatementCsv(
@@ -291,7 +296,22 @@ export function DemoPage({
           </div>
 
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <span className="field-label">Simulate SIM lifecycle edge cases</span>
+            <label className="field">
+              <span className="field-label">Plan preset (1.5 / 2.0 / 3.0 GB/day or Unlimited)</span>
+              <select
+                className="select"
+                value={sim.planId}
+                onChange={(e) => onSwitchPlan(sim.simId, e.target.value)}
+              >
+                {world.plans.map((p) => (
+                  <option key={p.planId} value={p.planId}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <span className="field-label" style={{ marginTop: 4 }}>Simulate SIM lifecycle edge cases</span>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <button
                 type="button"
@@ -299,18 +319,6 @@ export function DemoPage({
                 onClick={() => onLifecycle(sim.simId, 'toggle_missing_link')}
               >
                 {sim.operatorLinkStatus === 'missing' ? 'Restore link' : 'Missing link'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() =>
-                  onLifecycle(
-                    sim.simId,
-                    plan.isUnlimited ? 'change_plan_fixed' : 'change_plan_unlimited',
-                  )
-                }
-              >
-                {plan.isUnlimited ? 'Switch to Fixed 2GB' : 'Switch to Unlimited'}
               </button>
               <button
                 type="button"
@@ -326,8 +334,49 @@ export function DemoPage({
               >
                 Port out (0 MB)
               </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onIssueVoucher(sim.simId, Math.min(amountMb, 500))}
+              >
+                {sim.operatorLinkStatus === 'missing'
+                  ? 'Issue partner perk (est.)'
+                  : 'Convert to voucher'}
+              </button>
             </div>
           </div>
+
+          {simVouchers.length > 0 && (
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <span className="field-label">Issued vouchers &amp; Phase-0 perk tickets</span>
+              {simVouchers.slice(0, 3).map((v) => (
+                <div
+                  key={v.txId}
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    padding: '8px 12px',
+                    borderRadius: 8,
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg)',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <div>
+                    <strong className="mono">{v.code}</strong> ·{' '}
+                    <span className="mono">{v.amountMb} MB</span>
+                    <div style={{ color: 'var(--muted)', fontSize: 11.5 }}>{v.note}</div>
+                  </div>
+                  <span className={v.kind === 'partner_perk_estimate' ? 'warn-pill' : 'accent-pill'}>
+                    {v.kind === 'partner_perk_estimate' ? 'Perk estimate' : 'Data voucher'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Support Ticket quick raise */}
           <form
