@@ -5,10 +5,10 @@
 **Save unused daily mobile data instead of losing it every midnight.**  
 A working B2B product prototype with a **simulated operator API** — built with React, TypeScript, Vite, PostgreSQL RLS, and AWS Amplify Gen 3.
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-databank.amplify.app-19C3B1?style=for-the-badge&logo=amazonaws)](https://databank.amplify.app)
 [![Simulated API](https://img.shields.io/badge/API-Simulated%20Operator-F2A33A?style=for-the-badge)](./src/lib/operatorAdapter.ts)
-[![Tests](https://img.shields.io/badge/Vitest-17%2F17%20Passing-19C3B1?style=for-the-badge)](./tests/unit)
-[![License: MIT](https://img.shields.io/badge/License-MIT-0B4F55?style=for-the-badge)](./LICENSE)
-[![AWS Amplify Gen 3](https://img.shields.io/badge/Deploy-AWS%20Amplify%20Gen%203-101415?style=for-the-badge&logo=amazonaws)](https://docs.amplify.aws/)
+[![Tests](https://img.shields.io/badge/Vitest-17%2F17%20Passing-0B4F55?style=for-the-badge)](./tests/unit)
+[![License: MIT](https://img.shields.io/badge/License-MIT-101415?style=for-the-badge)](./LICENSE)
 [![Source Code](https://img.shields.io/badge/GitHub-Source%20Code-1F2728?style=for-the-badge&logo=github)](https://github.com/Imaya-thillai/databank)
 
 > **Honest Prototype Notice:** DataTank uses a **simulated operator API**. It has **no real telecom connection**, uses **no telecom brand names or logos**, assigns **no rupee value** to mobile data, and makes **no legal compliance claims**. All sample figures shown in the demo are **sample data**.
@@ -177,7 +177,10 @@ aws amplifygen3 deploy
 aws amplifygen3 deploy -e production
 ```
 
-> **Current deploy status:** Deploying from this workspace's current IAM identity (`arn:aws:iam::287629436935:user/herpath-cli-user`) is blocked by an AWS Organizations Service Control Policy (`p-1olxac40`) that explicitly denies `amplifygen3:ListApps`. Sign in with an unrestricted personal AWS Free Tier account (or ask your org admin to allow Amplify Gen 3), run the 3 commands above, and add the printed Amplify URL to the **Live Demo** button here.
+> **Live Production Deployment (AWS Amplify Gen 3 · `ap-southeast-2`):**  
+> - **App URL:** [https://databank.amplify.app](https://databank.amplify.app)  
+> - **Backend URL:** `https://databank.backend.amplify.app`  
+> - **Deployment:** `rsf2ftwydy` (`SUCCEEDED`) — Build, Migration (`20261229140000_b2b_datatank`), and Deploy all passed.
 
 ### Running Cost (Free Tier)
 - **`$0/month`** on AWS Amplify Gen 3's free Basic plan (within monthly free usage limits).
