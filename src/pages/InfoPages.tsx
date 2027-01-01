@@ -246,15 +246,36 @@ export function PilotPage({
           </section>
 
           <section className="panel">
-            <h2 className="panel-title">Carrier revenue &amp; pricing models (proposed, open)</h2>
+            <h2 className="panel-title">Three monetization models (open, proposed)</h2>
             <p style={{ margin: 0, fontSize: 14, color: 'var(--muted)' }}>
-              Carriers rely on daily expiry to manage congestion and encourage upgrades. No fixed
-              prices or lift percentages are claimed yet; options to explore with an operator:
+              No fixed prices, revenue-share percentages, or lift claims are stated as fact. Options
+              to validate with one operator pilot:
             </p>
+            <div style={{ fontSize: 14, color: 'var(--muted)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div>
+                <strong style={{ color: 'var(--text)' }}>Model A — Partner Perk Marketplace (lowest friction):</strong>{' '}
+                users exchange expiring MB for generic sponsor-funded non-cash perks; zero extra
+                peak-hour network load.
+              </div>
+              <div>
+                <strong style={{ color: 'var(--text)' }}>Model C — Enterprise Team Data Pool (B2B SaaS):</strong>{' '}
+                companies pool unused daily MB across field/fleet seats and allocate to high-usage
+                agents on a per-seat monthly model.
+              </div>
+              <div>
+                <strong style={{ color: 'var(--text)' }}>Model B — Early Vault Unlock fee (higher UX risk):</strong>{' '}
+                optional micro-fee to unlock locked rollover early; flagged honestly because charging
+                to access already-paid data can create subscriber backlash.
+              </div>
+            </div>
+          </section>
+
+          <section className="panel">
+            <h2 className="panel-title">Go-to-market roadmap (white-label B2B SDK)</h2>
             <div style={{ fontSize: 14, color: 'var(--muted)', display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div>• Scoped sandbox setup fee or per-active-enrolled-SIM monthly SaaS</div>
-              <div>• Optional commission or revenue share on operator-approved upgrade offers</div>
-              <div>• Alternative Phase-0 model: advertiser-funded partner perks/coupons (no billing change required)</div>
+              <div>• <strong>Phase 1 (Prototype):</strong> mock <span className="mono">OperatorAdapter</span> + interactive tank &amp; console</div>
+              <div>• <strong>Phase 2 (Single-circle pilot):</strong> sandbox OCS API integration on one eligible fixed-quota cohort</div>
+              <div>• <strong>Phase 3 (Commercial agreement):</strong> operator-approved fee or rev-share terms based on pilot evidence</div>
             </div>
           </section>
         </div>

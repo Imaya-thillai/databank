@@ -11,9 +11,12 @@ import {
   operatorRefundRedemption,
   operatorRetryRedemption,
   operatorUpdatePlanRule,
+  redeemPerkItem,
   requestRedemption,
   settleSimDay,
   switchSimPlan,
+  toggleDataFreeze,
+  transferFromTeamPool,
 } from '../../src/lib/walletEngine';
 
 describe('DataTank B2B wallet engine & MockOperatorAdapter', () => {
@@ -156,5 +159,36 @@ describe('DataTank B2B wallet engine & MockOperatorAdapter', () => {
 
     // Unlimited plan cannot generate vouchers
     expect(() => issueDataVoucher(world, 'user-a', 'sim-2', 100)).toThrow('Unlimited');
+  });
+
+  it('supports Data Freeze limit, 5-day Savings Streak bonus, Perk Marketplace, and Team Pool allocation', () => {
+    const world = createDemoWorld('user-a', '2026-12-29');
+
+    // Data Freeze: freezes today (2nd day used out of 3 max), skips rollover on advance
+    const freezeOn = toggleDataFreeze(world, 'user-a', 'sim-1');
+    expect(freezeOn.frozen).toBe(true);
+    expect(freezeOn.usedCount).toBe(2);
+    const frozenAdv = advanceSimDay(world, 'user-a', 'sim-1');
+    expect(frozenAdv.frozen).toBe(true);
+    expect(frozenAdv.creditedMb).toBe(0);
+
+    // Next day (not frozen) has 640 MB used -> saves 1,408 MB and hits 5/5 streak -> +20% bonus!
+    const streakAdv = advanceSimDay(world, 'user-a', 'sim-1');
+    expect(streakAdv.creditedMb).toBe(1408);
+    expect(streakAdv.bonusMb).toBe(Math.round(1408 * 0.2));
+    expect(world.sims[0].streakDays).toBe(0);
+
+    // Perk Marketplace (Model A): linked carrier deducts FIFO MB
+    const beforePerk = getSimBalanceMb(world, 'sim-1', world.sims[0].today);
+    const perk = redeemPerkItem(world, 'user-a', 'sim-1', 'perk-delivery');
+    expect(perk.amountMb).toBe(300);
+    expect(getSimBalanceMb(world, 'sim-1', world.sims[0].today)).toBe(beforePerk - 300);
+
+    // Team Data Pool (Model C): operator-only allocation
+    expect(() => transferFromTeamPool(world, 'subscriber', 'user-a', 'tm-4', 250)).toThrow('Only operator role');
+    const beforePool = world.teamPoolReserveMb;
+    const updatedMember = transferFromTeamPool(world, 'operator', 'ops-1', 'tm-4', 500);
+    expect(updatedMember.receivedMb).toBe(500);
+    expect(world.teamPoolReserveMb).toBe(beforePool - 500);
   });
 });

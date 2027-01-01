@@ -7,6 +7,7 @@ import {
   getPlan,
   getSimBalanceMb,
   getSimCredits,
+  PERK_CATALOG,
   type WalletWorld,
 } from '../lib/walletEngine';
 
@@ -14,6 +15,8 @@ interface DemoPageProps {
   world: WalletWorld;
   onRedeem: (simId: string, amountMb: number, opts: { offline: boolean; fault: FaultMode }) => void;
   onAdvanceDay: (simId: string) => void;
+  onToggleFreeze: (simId: string) => void;
+  onRedeemPerk: (simId: string, perkId: string) => void;
   onSwitchPlan: (simId: string, planId: string) => void;
   onIssueVoucher: (simId: string, amountMb: number) => void;
   onLifecycle: (
@@ -35,6 +38,8 @@ export function DemoPage({
   world,
   onRedeem,
   onAdvanceDay,
+  onToggleFreeze,
+  onRedeemPerk,
   onSwitchPlan,
   onIssueVoucher,
   onLifecycle,
@@ -55,6 +60,7 @@ export function DemoPage({
   const selectedCredit = credits.find((c) => c.txId === selectedTxId) ?? credits[0] ?? null;
   const ledgerRows = world.ledger.filter((l) => l.simId === sim.simId);
   const simVouchers = world.vouchers.filter((v) => v.simId === sim.simId);
+  const isFrozenToday = sim.frozenDates.includes(sim.today);
 
   const exportCsv = () => {
     const csv = buildStatementCsv(
@@ -215,11 +221,24 @@ export function DemoPage({
             </div>
           )}
 
-          <div style={{ fontSize: 12.5, color: 'var(--muted)', borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-            Operator used today: <strong className="mono">{sim.operatorUsedTodayMb} MB</strong>
-            <br />
-            Device estimate: <span className="mono">{sim.deviceEstimateTodayMb} MB</span> (estimate
-            only)
+          <div style={{ fontSize: 12.5, color: 'var(--muted)', borderTop: '1px solid var(--border)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div>
+              Operator used today: <strong className="mono">{sim.operatorUsedTodayMb} MB</strong>
+            </div>
+            <div>
+              Device estimate: <span className="mono">{sim.deviceEstimateTodayMb} MB</span> (estimate
+              only)
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+              <span>Savings streak (≥ 500 MB/day)</span>
+              <span className="accent-pill mono">{sim.streakDays} / 5 days</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Data Freeze used</span>
+              <span className={isFrozenToday ? 'warn-pill mono' : 'sim-pill mono'}>
+                {sim.frozenDates.length} / {sim.monthlyFreezeLimit} days{isFrozenToday ? ' · Frozen' : ''}
+              </span>
+            </div>
           </div>
         </section>
 
@@ -292,6 +311,13 @@ export function DemoPage({
             >
               <CalendarPlus size={16} aria-hidden="true" />
               Advance day
+            </button>
+            <button
+              type="button"
+              className={`btn ${isFrozenToday ? 'btn-warn' : 'btn-secondary'}`}
+              onClick={() => onToggleFreeze(sim.simId)}
+            >
+              {isFrozenToday ? 'Unfreeze today' : 'Data Freeze (pause)'}
             </button>
           </div>
 
@@ -402,6 +428,51 @@ export function DemoPage({
           </form>
         </section>
       </div>
+
+      {/* Model A: Generic Partner Perk Marketplace (Zero brand logos, no rupee value) */}
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <h2 className="panel-title">Data-to-Perk marketplace (Model A · sample)</h2>
+            <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
+              Redeem expiring MB for generic non-cash partner perks — zero extra peak network load,
+              no brand logos, and no rupee value assigned to raw MB.
+            </div>
+          </div>
+          <span className="sim-pill">
+            {sim.operatorLinkStatus === 'missing' ? 'Estimate-only mode' : 'Confirmed FIFO debit'}
+          </span>
+        </div>
+
+        <div className="grid-4">
+          {PERK_CATALOG.map((perk) => (
+            <div
+              key={perk.perkId}
+              className="metric-box"
+              style={{ justifyContent: 'space-between', gap: 12 }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <span className="sim-pill" style={{ width: 'fit-content' }}>{perk.category}</span>
+                <strong className="display" style={{ fontSize: 15.5 }}>{perk.title}</strong>
+                <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>{perk.description}</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span className="mono" style={{ fontSize: 13, color: 'var(--accent)', fontWeight: 600 }}>
+                  {perk.costMb} MB
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={!plan.isEligible}
+                  onClick={() => onRedeemPerk(sim.simId, perk.perkId)}
+                >
+                  Unlock
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {/* Ledger history table */}
       <section className="panel">

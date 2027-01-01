@@ -12,6 +12,7 @@ interface OperatorPageProps {
   onSwitchRole: (next: UserRole) => void;
   onRetryTx: (txId: string, forceSuccess: boolean) => void;
   onRefundTx: (txId: string) => void;
+  onAllocatePool: (memberId: string, amountMb: number) => void;
   onUpdatePlan: (
     planId: string,
     patch: Partial<Pick<PlanRule, 'capMb' | 'validityDays' | 'dailyRedemptionLimitMb' | 'offPeakStart' | 'offPeakEnd'>>,
@@ -29,6 +30,7 @@ export function OperatorPage({
   onSwitchRole,
   onRetryTx,
   onRefundTx,
+  onAllocatePool,
   onUpdatePlan,
   onAdvanceTicket,
 }: OperatorPageProps) {
@@ -281,6 +283,72 @@ export function OperatorPage({
                   </td>
                   <td className="mono" style={{ color: 'var(--muted)' }}>
                     {plan.offPeakStart}–{plan.offPeakEnd}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Model C: Enterprise Team Data Pool (B2B fleet pooling) */}
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <h2 className="panel-title">Enterprise Team Data Pool (Model C · sample)</h2>
+            <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
+              Unused daily MB from low-usage seats flows into a shared pool for field agents who
+              need extra bandwidth.
+            </div>
+          </div>
+          <span className="accent-pill mono">
+            Pool reserve: {world.teamPoolReserveMb.toLocaleString('en-IN')} MB
+          </span>
+        </div>
+
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Seat</th>
+                <th>Profile</th>
+                <th>Used / Quota</th>
+                <th>Contributed</th>
+                <th>Received</th>
+                <th>Allocate</th>
+              </tr>
+            </thead>
+            <tbody>
+              {world.teamPool.map((m) => (
+                <tr key={m.memberId}>
+                  <td className="mono" style={{ fontWeight: 600 }}>{m.label}</td>
+                  <td style={{ color: 'var(--muted)' }}>{m.role}</td>
+                  <td className="mono">
+                    {m.usedTodayMb} / {m.dailyQuotaMb} MB
+                  </td>
+                  <td className="mono" style={{ color: m.contributedMb > 0 ? 'var(--accent)' : 'var(--muted)' }}>
+                    +{m.contributedMb} MB
+                  </td>
+                  <td className="mono">+{m.receivedMb} MB</td>
+                  <td>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={role !== 'operator' || world.teamPoolReserveMb < 250}
+                        onClick={() => onAllocatePool(m.memberId, 250)}
+                      >
+                        +250 MB
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={role !== 'operator' || world.teamPoolReserveMb < 500}
+                        onClick={() => onAllocatePool(m.memberId, 500)}
+                      >
+                        +500 MB
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

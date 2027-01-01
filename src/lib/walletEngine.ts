@@ -37,6 +37,27 @@ export interface SimAccount {
   operatorUsedTodayMb: number;
   deviceEstimateTodayMb: number;
   settledDates: string[];
+  frozenDates: string[];
+  monthlyFreezeLimit: number;
+  streakDays: number;
+}
+
+export interface PerkCatalogItem {
+  perkId: string;
+  title: string;
+  description: string;
+  costMb: number;
+  category: 'Media' | 'Commerce' | 'Backup';
+}
+
+export interface TeamPoolMember {
+  memberId: string;
+  label: string;
+  role: string;
+  dailyQuotaMb: number;
+  usedTodayMb: number;
+  contributedMb: number;
+  receivedMb: number;
 }
 
 export interface CreditLot {
@@ -130,10 +151,36 @@ export interface WalletWorld {
   ledger: WalletLedgerRow[];
   auditLog: AuditEntry[];
   tickets: SupportTicket[];
+  teamPool: TeamPoolMember[];
+  teamPoolReserveMb: number;
   pilotRequests: PilotRequest[];
   rateBuckets: Map<string, number[]>;
   operator: MockOperatorAdapter;
 }
+
+export const PERK_CATALOG: PerkCatalogItem[] = [
+  {
+    perkId: 'perk-stream',
+    title: 'Streaming Pass (Sample)',
+    description: 'Non-cash partner entertainment perk unlocked with expiring data.',
+    costMb: 500,
+    category: 'Media',
+  },
+  {
+    perkId: 'perk-delivery',
+    title: 'Delivery Coupon (Sample)',
+    description: 'Illustrative sponsor-funded partner coupon (no rupee value for MB).',
+    costMb: 300,
+    category: 'Commerce',
+  },
+  {
+    perkId: 'perk-sms',
+    title: 'Emergency SMS Pack (Sample)',
+    description: 'Backup low-connectivity SMS allowance for travel days.',
+    costMb: 150,
+    category: 'Backup',
+  },
+];
 
 export class EngineError extends Error {
   code: string;
@@ -331,19 +378,163 @@ export function advanceSimDay(
   world: WalletWorld,
   actorId: string,
   simId: string,
-): { creditedMb: number; expiredMb: number; newDate: string } {
+): { creditedMb: number; bonusMb: number; expiredMb: number; frozen: boolean; newDate: string } {
   const sim = world.sims.find((s) => s.simId === simId && s.ownerId === actorId);
   if (!sim) throw new EngineError('SIM_NOT_FOUND', 'SIM not found for this user.');
 
-  const creditedMb = settleSimDay(world, sim, sim.today);
+  const frozen = sim.frozenDates.includes(sim.today);
+  let creditedMb = 0;
+  let bonusMb = 0;
+
+  if (frozen) {
+    // Frozen day: pause daily quota deduction and do not dump unused MB into rollover bucket
+    if (!sim.settledDates.includes(sim.today)) sim.settledDates.push(sim.today);
+  } else {
+    creditedMb = settleSimDay(world, sim, sim.today);
+
+    // Savings streak: 5 consecutive days saving >= 500 MB grants proposed +20% bonus (within cap)
+    const plan = getPlan(world, sim.planId);
+    if (creditedMb >= 500 && plan.isEligible && !plan.isUnlimited) {
+      sim.streakDays += 1;
+      if (sim.streakDays >= 5) {
+        const liveBalance = getSimBalanceMb(world, sim.simId, sim.today);
+        const rawBonus = Math.round(creditedMb * 0.2);
+        bonusMb = Math.max(0, Math.min(rawBonus, plan.capMb - liveBalance));
+        const bonusTx = `bns-${sim.simId}-${sim.today}`;
+        if (bonusMb > 0 && !world.credits.some((c) => c.txId === bonusTx)) {
+          world.credits.push({
+            txId: bonusTx,
+            simId: sim.simId,
+            ownerId: sim.ownerId,
+            sourceDate: sim.today,
+            originalMb: bonusMb,
+            remainingMb: bonusMb,
+            expiresAt: addDays(sim.today, plan.validityDays),
+          });
+          appendLedgerUnique(world, {
+            txId: bonusTx,
+            simId: sim.simId,
+            ownerId: sim.ownerId,
+            eventType: 'credit_saved',
+            eventDate: sim.today,
+            amountMb: bonusMb,
+            sourceLabel: 'system_rule',
+            note: '5-day savings streak bonus (+20% proposed rule)',
+          });
+        }
+        sim.streakDays = 0;
+      }
+    } else if (sim.enrolled && plan.isEligible) {
+      sim.streakDays = 0;
+    }
+  }
+
   const nextDate = addDays(sim.today, 1);
   sim.today = nextDate;
   sim.operatorUsedTodayMb = 640; // Sample next-day activity
   sim.deviceEstimateTodayMb = 690;
   const expiredMb = expireSimCredits(world, sim, nextDate);
 
-  appendAudit(world, 'subscriber', actorId, 'advance_day', simId, nextDate, `Settled ${creditedMb} MB, expired ${expiredMb} MB`);
-  return { creditedMb, expiredMb, newDate: nextDate };
+  appendAudit(
+    world,
+    'subscriber',
+    actorId,
+    frozen ? 'advance_day_frozen' : 'advance_day',
+    simId,
+    nextDate,
+    frozen
+      ? 'Data Freeze paused daily deduction for this day.'
+      : `Settled ${creditedMb} MB, bonus ${bonusMb} MB, expired ${expiredMb} MB`,
+  );
+  return { creditedMb, bonusMb, expiredMb, frozen, newDate: nextDate };
+}
+
+/** Toggle Data Freeze for today (max monthlyFreezeLimit days/month, eligible fixed plans only). */
+export function toggleDataFreeze(
+  world: WalletWorld,
+  actorId: string,
+  simId: string,
+): { frozen: boolean; usedCount: number; limit: number } {
+  const sim = world.sims.find((s) => s.simId === simId && s.ownerId === actorId);
+  if (!sim) throw new EngineError('FORBIDDEN', 'SIM does not belong to this subscriber.');
+
+  const plan = getPlan(world, sim.planId);
+  if (!sim.enrolled || !plan.isEligible || plan.isUnlimited) {
+    throw new EngineError('INELIGIBLE_PLAN', 'Data Freeze applies only to enrolled fixed-quota plans.');
+  }
+  if (sim.operatorLinkStatus !== 'linked') {
+    throw new EngineError('OPERATOR_LOCKED', 'Data Freeze requires an active linked SIM.');
+  }
+
+  const idx = sim.frozenDates.indexOf(sim.today);
+  if (idx >= 0) {
+    sim.frozenDates.splice(idx, 1);
+    appendAudit(world, 'subscriber', actorId, 'data_freeze_off', simId, sim.today, 'Resumed daily quota tracking.');
+    return { frozen: false, usedCount: sim.frozenDates.length, limit: sim.monthlyFreezeLimit };
+  }
+
+  if (sim.frozenDates.length >= sim.monthlyFreezeLimit) {
+    throw new EngineError(
+      'FREEZE_LIMIT_REACHED',
+      `Monthly Data Freeze limit reached (${sim.monthlyFreezeLimit} days).`,
+    );
+  }
+
+  sim.frozenDates.push(sim.today);
+  appendAudit(world, 'subscriber', actorId, 'data_freeze_on', simId, sim.today, 'Paused daily quota deduction for today.');
+  return { frozen: true, usedCount: sim.frozenDates.length, limit: sim.monthlyFreezeLimit };
+}
+
+/** Model A: redeem a generic non-cash partner perk using expiring MB (or estimate when unlinked). */
+export function redeemPerkItem(
+  world: WalletWorld,
+  actorId: string,
+  simId: string,
+  perkId: string,
+): VoucherRecord {
+  const perk = PERK_CATALOG.find((p) => p.perkId === perkId);
+  if (!perk) throw new EngineError('PERK_NOT_FOUND', `Perk ${perkId} not found.`);
+  const voucher = issueDataVoucher(world, actorId, simId, perk.costMb);
+  voucher.note =
+    voucher.kind === 'partner_perk_estimate'
+      ? `${perk.title} — estimate-only ticket (0 MB transferred, no rupee value).`
+      : `${perk.title} — unlocked with confirmed FIFO debit (no rupee value).`;
+  return voucher;
+}
+
+/** Model C: operator-only transfer from pooled B2B team unused data to a low-quota member SIM. */
+export function transferFromTeamPool(
+  world: WalletWorld,
+  actorRole: UserRole,
+  actorId: string,
+  memberId: string,
+  amountMb: number,
+): TeamPoolMember {
+  if (actorRole !== 'operator') {
+    throw new EngineError('FORBIDDEN_ROLE', 'Only operator role can allocate from the team data pool.');
+  }
+  if (!Number.isInteger(amountMb) || amountMb <= 0) {
+    throw new EngineError('INVALID_AMOUNT', 'Allocation must be a positive whole MB integer.');
+  }
+  const member = world.teamPool.find((m) => m.memberId === memberId);
+  if (!member) throw new EngineError('NOT_FOUND', `Team member ${memberId} not found.`);
+  if (world.teamPoolReserveMb < amountMb) {
+    throw new EngineError('POOL_INSUFFICIENT', `Only ${world.teamPoolReserveMb} MB available in team pool.`);
+  }
+
+  world.teamPoolReserveMb -= amountMb;
+  member.receivedMb += amountMb;
+  const txId = nextTx('tpl');
+  appendAudit(
+    world,
+    actorRole,
+    actorId,
+    'team_pool_allocate',
+    txId,
+    world.sims[0].today,
+    `Allocated ${amountMb} MB from team pool to ${member.label} (${member.role}).`,
+  );
+  return member;
 }
 
 function refundSlices(world: WalletWorld, redemption: RedemptionRecord, date: string): void {
@@ -772,6 +963,9 @@ export function createDemoWorld(ownerId = 'demo-subscriber-1', today = '2026-12-
     operatorUsedTodayMb: 1228,
     deviceEstimateTodayMb: 1280,
     settledDates: [addDays(today, -28), addDays(today, -14), addDays(today, -2), addDays(today, -1)],
+    frozenDates: [addDays(today, -10)],
+    monthlyFreezeLimit: 3,
+    streakDays: 4, // 1 more day saving >= 500 MB triggers the 5-day +20% streak bonus!
   };
 
   const sim2: SimAccount = {
@@ -787,6 +981,9 @@ export function createDemoWorld(ownerId = 'demo-subscriber-1', today = '2026-12-
     operatorUsedTodayMb: 2800,
     deviceEstimateTodayMb: 2850,
     settledDates: [],
+    frozenDates: [],
+    monthlyFreezeLimit: 3,
+    streakDays: 0,
   };
 
   const credits: CreditLot[] = [
@@ -969,6 +1166,13 @@ export function createDemoWorld(ownerId = 'demo-subscriber-1', today = '2026-12-
         createdDate: addDays(today, -6),
       },
     ],
+    teamPool: [
+      { memberId: 'tm-1', label: 'Field-01', role: 'Sales (low usage)', dailyQuotaMb: 2048, usedTodayMb: 640, contributedMb: 1408, receivedMb: 0 },
+      { memberId: 'tm-2', label: 'Field-02', role: 'Office / Wi-Fi', dailyQuotaMb: 2048, usedTodayMb: 420, contributedMb: 1628, receivedMb: 0 },
+      { memberId: 'tm-3', label: 'Field-03', role: 'Delivery rider', dailyQuotaMb: 2048, usedTodayMb: 1960, contributedMb: 0, receivedMb: 250 },
+      { memberId: 'tm-4', label: 'Field-04', role: 'On-site engineer', dailyQuotaMb: 2048, usedTodayMb: 2010, contributedMb: 0, receivedMb: 0 },
+    ],
+    teamPoolReserveMb: 2786, // 1408 + 1628 - 250 sample shared corporate pool
     pilotRequests: [],
     rateBuckets: new Map(),
     operator,

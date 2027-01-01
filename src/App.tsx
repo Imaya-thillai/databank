@@ -14,8 +14,11 @@ import {
   operatorRefundRedemption,
   operatorRetryRedemption,
   operatorUpdatePlanRule,
+  redeemPerkItem,
   requestRedemption,
   switchSimPlan,
+  toggleDataFreeze,
+  transferFromTeamPool,
   type PlanRule,
   type UserRole,
   type WalletWorld,
@@ -81,9 +84,49 @@ export default function App() {
     try {
       const res = advanceSimDay(world, 'demo-subscriber-1', simId);
       bump();
-      notify(`Day ${res.newDate}: banked +${res.creditedMb} MB, expired ${res.expiredMb} MB.`);
+      if (res.frozen) {
+        notify(`Day ${res.newDate}: Data Freeze paused daily deduction.`);
+      } else if (res.bonusMb > 0) {
+        notify(`Day ${res.newDate}: +${res.creditedMb} MB saved + ${res.bonusMb} MB 5-day streak bonus!`);
+      } else {
+        notify(`Day ${res.newDate}: banked +${res.creditedMb} MB, expired ${res.expiredMb} MB.`);
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Could not advance day.');
+    }
+  };
+
+  const handleToggleFreeze = (simId: string) => {
+    try {
+      const res = toggleDataFreeze(world, 'demo-subscriber-1', simId);
+      bump();
+      notify(
+        res.frozen
+          ? `Data Freeze ON (${res.usedCount}/${res.limit} days used this month).`
+          : `Data Freeze OFF (${res.usedCount}/${res.limit} days used this month).`,
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not toggle Data Freeze.');
+    }
+  };
+
+  const handleRedeemPerk = (simId: string, perkId: string) => {
+    try {
+      const v = redeemPerkItem(world, 'demo-subscriber-1', simId, perkId);
+      bump();
+      notify(`Unlocked ${v.code} (${v.amountMb} MB ${v.kind === 'partner_perk_estimate' ? 'estimate perk' : 'confirmed'}).`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not unlock perk.');
+    }
+  };
+
+  const handleAllocatePool = (memberId: string, amountMb: number) => {
+    try {
+      const m = transferFromTeamPool(world, role, 'ops-1', memberId, amountMb);
+      bump();
+      notify(`Allocated +${amountMb} MB from team pool to ${m.label}.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Pool allocation failed.');
     }
   };
 
@@ -277,6 +320,8 @@ export default function App() {
             world={world}
             onRedeem={handleRedeem}
             onAdvanceDay={handleAdvanceDay}
+            onToggleFreeze={handleToggleFreeze}
+            onRedeemPerk={handleRedeemPerk}
             onSwitchPlan={handleSwitchPlan}
             onIssueVoucher={handleIssueVoucher}
             onLifecycle={handleLifecycle}
@@ -291,6 +336,7 @@ export default function App() {
             onSwitchRole={setRole}
             onRetryTx={handleRetryTx}
             onRefundTx={handleRefundTx}
+            onAllocatePool={handleAllocatePool}
             onUpdatePlan={handleUpdatePlan}
             onAdvanceTicket={handleAdvanceTicket}
           />
